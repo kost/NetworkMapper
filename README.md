@@ -28,12 +28,23 @@ The Gradle wrapper downloads the correct Gradle version automatically.
 
     ANDROID_HOME=/opt/Android/Sdk ./gradlew assembleDebug
 
-To build a release bundle for Google Play (sign it with your upload key afterwards,
-or configure a signingConfig):
+To build a release bundle for Google Play:
 
-    ANDROID_HOME=/opt/Android/Sdk ./gradlew bundleRelease
+    make bundle
 
-You can check other tasks available:
+To build a **signed** release bundle (`app/build/outputs/bundle/release/app-release.aab`), add your upload keystore properties to `~/.gradle/gradle.properties` (or an untracked `keystore.properties` / env vars):
+
+    NETWORKMAPPER_STORE_FILE=/path/to/upload.jks
+    NETWORKMAPPER_STORE_PASSWORD=...
+    NETWORKMAPPER_KEY_ALIAS=...
+    # Optional (defaults to NETWORKMAPPER_STORE_PASSWORD):
+    # NETWORKMAPPER_KEY_PASSWORD=...
+
+Then run:
+
+    make bundle-signed
+
+You can check all available `make` targets with `make help`, or Gradle tasks with:
 
     ANDROID_HOME=/opt/Android/Sdk ./gradlew tasks
 

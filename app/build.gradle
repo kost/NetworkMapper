@@ -25,8 +25,59 @@ android {
         }
     }
 
+    def keystoreProps = new Properties()
+    def keystorePropsFile = rootProject.file('keystore.properties')
+    if (keystorePropsFile.isFile()) {
+        keystorePropsFile.withInputStream { keystoreProps.load(it) }
+    }
+    def resolveSigningProp = { List<String> names, String propsKey ->
+        for (String name : names) {
+            def v = project.findProperty(name)
+            if (v != null && v.toString().trim()) return v.toString().trim()
+        }
+        def pv = keystoreProps.getProperty(propsKey)
+        if (pv != null && pv.trim()) return pv.trim()
+        for (String name : names) {
+            def ev = System.getenv(name)
+            if (ev != null && ev.trim()) return ev.trim()
+        }
+        return null
+    }
+
+    def releaseStoreFilePath = resolveSigningProp(['NETWORKMAPPER_STORE_FILE', 'RELEASE_STORE_FILE', 'KEYSTORE_FILE'], 'storeFile')
+    def releaseStorePassword = resolveSigningProp(['NETWORKMAPPER_STORE_PASSWORD', 'RELEASE_STORE_PASSWORD', 'KEYSTORE_PASSWORD'], 'storePassword')
+    def releaseKeyAlias = resolveSigningProp(['NETWORKMAPPER_KEY_ALIAS', 'RELEASE_KEY_ALIAS', 'KEY_ALIAS'], 'keyAlias')
+    def releaseKeyPassword = resolveSigningProp(['NETWORKMAPPER_KEY_PASSWORD', 'RELEASE_KEY_PASSWORD', 'KEY_PASSWORD'], 'keyPassword') ?: releaseStorePassword
+
+    if (releaseStoreFilePath != null && releaseStoreFilePath.startsWith('~/')) {
+        releaseStoreFilePath = System.getProperty('user.home') + releaseStoreFilePath.substring(1)
+    }
+
+    def hasReleaseSigning = releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+    if (project.findProperty('requireSigning')?.toString()?.toBoolean() && !hasReleaseSigning) {
+        throw new GradleException(
+            'Release signing is required but not configured. Set NETWORKMAPPER_STORE_FILE, ' +
+            'NETWORKMAPPER_STORE_PASSWORD, NETWORKMAPPER_KEY_ALIAS (and optionally NETWORKMAPPER_KEY_PASSWORD) ' +
+            'in ~/.gradle/gradle.properties, keystore.properties, or environment variables.'
+        )
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
