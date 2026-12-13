@@ -1,7 +1,6 @@
 package org.kost.nmap.android.networkmapper;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 
 import java.io.File;
 
@@ -13,23 +12,7 @@ public class NmapBinUtil {
     public static final String LIB_NCAT = "libncat.so";
     public static final String LIB_NPING = "libnping.so";
 
-    public static String determineNmapBinLocation(Context context, SharedPreferences sharedPrefs) {
-        String customLoc = sharedPrefs.getString("pref_binaryloc", "").trim();
-        if (!customLoc.isEmpty()) {
-            File custom = new File(customLoc);
-            if (custom.isFile()) {
-                return custom.getAbsolutePath();
-            }
-            File direct = new File(custom, "nmap");
-            if (direct.exists()) {
-                return direct.getAbsolutePath();
-            }
-            File packaged = new File(custom, LIB_NMAP);
-            if (packaged.exists()) {
-                return packaged.getAbsolutePath();
-            }
-            return direct.getAbsolutePath();
-        }
+    public static String determineNmapBinLocation(Context context) {
         return getBundledBinaryLocation(context, LIB_NMAP);
     }
 

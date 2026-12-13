@@ -101,7 +101,7 @@ public class MainActivity extends AppCompatActivity {
         spinner = findViewById(R.id.spinner);
         scanButton = findViewById(R.id.scanButton);
 
-        nmapbin = NmapBinUtil.determineNmapBinLocation(this, sharedPrefs);
+        nmapbin = NmapBinUtil.determineNmapBinLocation(this);
         shellToRun = "sh";
         Log.i(TAG, "shell: " + shellToRun + " nmapbin: " + nmapbin);
 
@@ -248,7 +248,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        nmapbin = NmapBinUtil.determineNmapBinLocation(this, sharedPrefs);
+        nmapbin = NmapBinUtil.determineNmapBinLocation(this);
         if (!isBinaryHere(false)) {
             outputView.append(getString(R.string.info_binary_notok) + nmapbin + "\n");
             scrollToBottom();

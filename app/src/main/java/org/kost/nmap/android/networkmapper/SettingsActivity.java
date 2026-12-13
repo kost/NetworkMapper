@@ -9,11 +9,10 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.EditTextPreference;
-import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
 
 /**
- * Application settings: general options plus an "Advanced" category.
+ * Application settings.
  */
 public class SettingsActivity extends AppCompatActivity {
 
@@ -56,15 +55,7 @@ public class SettingsActivity extends AppCompatActivity {
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.pref_general, rootKey);
-
-            PreferenceCategory advanced = new PreferenceCategory(requireContext());
-            advanced.setTitle(R.string.pref_header_advanced);
-            advanced.setIconSpaceReserved(false);
-            getPreferenceScreen().addPreference(advanced);
-            addPreferencesFromResource(R.xml.pref_advanced);
-
             bindSummary("pref_defaultopts");
-            bindSummary("pref_binaryloc");
         }
 
         private void bindSummary(String key) {
