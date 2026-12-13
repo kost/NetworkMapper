@@ -12,6 +12,17 @@ android {
         targetSdk 36
         versionCode 9
         versionName "1.8"
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Android 10+ only allows non-root apps to execve() binaries from nativeLibraryDir,
+            // which requires PackageManager to extract jniLibs at install time.
+            useLegacyPackaging = true
+        }
     }
 
     buildTypes {
@@ -29,6 +40,38 @@ android {
     lint {
         abortOnError false
     }
+}
+
+def verifyBundledNmap = tasks.register('verifyBundledNmap') {
+    doLast {
+        def abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']
+        def tools = ['libnmap.so', 'libncat.so', 'libnping.so']
+        def missing = []
+        abis.each { abi ->
+            tools.each { lib ->
+                def f = file("src/main/jniLibs/${abi}/${lib}")
+                if (!f.isFile()) {
+                    missing << "app/src/main/jniLibs/${abi}/${lib}"
+                }
+            }
+        }
+        ['nmap-services', 'nse_main.lua', 'manifest.txt'].each { asset ->
+            def f = file("src/main/assets/nmap/${asset}")
+            if (!f.isFile()) {
+                missing << "app/src/main/assets/nmap/${asset}"
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "Missing bundled Nmap binaries/assets (${missing.size()} missing, e.g. ${missing[0]}).\n" +
+                "Run ./scripts/build-nmap.sh first to cross-compile nmap, ncat, and nping with NDK 27."
+            )
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn verifyBundledNmap
 }
 
 dependencies {

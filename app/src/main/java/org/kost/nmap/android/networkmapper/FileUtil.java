@@ -15,10 +15,17 @@ public class FileUtil {
     }
 
     static void DeleteRecursive(File fileOrDirectory) {
-        if (fileOrDirectory.isDirectory())
-            for (File child : fileOrDirectory.listFiles())
-                DeleteRecursive(child);
-
+        if (fileOrDirectory == null || !fileOrDirectory.exists()) {
+            return;
+        }
+        if (fileOrDirectory.isDirectory()) {
+            File[] children = fileOrDirectory.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    DeleteRecursive(child);
+                }
+            }
+        }
         fileOrDirectory.delete();
     }
 }

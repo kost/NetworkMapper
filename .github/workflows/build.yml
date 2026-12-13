@@ -14,6 +14,19 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: Cache bundled Nmap binaries and assets
+        id: cache-nmap
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/jniLibs
+            app/src/main/assets/nmap
+          key: nmap-ndk27-${{ hashFiles('scripts/build-nmap.sh') }}
+      - name: Install Android NDK 27 and cross-compile Nmap
+        if: steps.cache-nmap.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" ./scripts/build-nmap.sh
       - name: Build debug APK, release bundle and run lint
         run: ./gradlew assembleDebug bundleRelease lintDebug
       - uses: actions/upload-artifact@v4

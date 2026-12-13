@@ -64,7 +64,6 @@ public class SettingsActivity extends AppCompatActivity {
             addPreferencesFromResource(R.xml.pref_advanced);
 
             bindSummary("pref_defaultopts");
-            bindSummary("pref_updateurl");
             bindSummary("pref_binaryloc");
         }
 

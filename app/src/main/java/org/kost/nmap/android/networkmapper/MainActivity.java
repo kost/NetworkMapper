@@ -5,19 +5,13 @@ import android.app.ProgressDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.AsyncTask;
-import android.os.Build;
-import android.os.Environment;
-import android.os.PowerManager;
-import android.preference.PreferenceManager;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -29,31 +23,27 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.preference.PreferenceManager;
+
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
-import java.net.URL;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.zip.ZipInputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 
 public class MainActivity extends AppCompatActivity {
-    private ProgressDialog sharedProgressDialog;
-    private ProgressDialog cancelDialog;
-    private String nmapurl;
+    private static final String TAG = "NetworkMapper";
 
-    private int currentEabi;
+    private ProgressDialog extractProgressDialog;
+    private ProgressDialog cancelDialog;
+
     private TextView outputView;
     private EditText editText;
     private ScrollView scrollView;
@@ -66,20 +56,18 @@ public class MainActivity extends AppCompatActivity {
     private String shellToRun;
 
     private boolean startedScan;
+    private volatile boolean dataReady;
     private ExecuteTask executeTask;
+    private final ExecutorService assetExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     Process scanProcess;
-
-    private String archs;
-    private boolean doneFallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // supportRequestWindowFeature(Window.FEATURE_INDETERMINATE_PROGRESS);
-
-        startedScan=false;
+        startedScan = false;
         sharedPrefs = PreferenceManager.getDefaultSharedPreferences(this);
 
         setContentView(R.layout.activity_main);
@@ -95,12 +83,11 @@ public class MainActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
-        // ProgressDialog
-        sharedProgressDialog = new ProgressDialog(this);
-        sharedProgressDialog.setMessage(getString(R.string.dlg_progress_title_download));
-        sharedProgressDialog.setIndeterminate(true);
-        sharedProgressDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-        sharedProgressDialog.setCancelable(true);
+        extractProgressDialog = new ProgressDialog(this);
+        extractProgressDialog.setMessage(getString(R.string.dlg_progress_title_extraction));
+        extractProgressDialog.setIndeterminate(true);
+        extractProgressDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        extractProgressDialog.setCancelable(false);
 
         cancelDialog = new ProgressDialog(this);
         cancelDialog.setMessage(getString(R.string.dlg_progress_cancel));
@@ -108,51 +95,101 @@ public class MainActivity extends AppCompatActivity {
         cancelDialog.setProgressStyle(ProgressDialog.STYLE_SPINNER);
         cancelDialog.setCancelable(false);
 
-        outputView=(TextView)findViewById(R.id.outputView);
-        editText=(EditText)findViewById(R.id.editText);
-        scrollView=(ScrollView)findViewById(R.id.scrollView);
-        spinner=(Spinner)findViewById(R.id.spinner);
-        scanButton=(Button)findViewById(R.id.scanButton);
+        outputView = findViewById(R.id.outputView);
+        editText = findViewById(R.id.editText);
+        scrollView = findViewById(R.id.scrollView);
+        spinner = findViewById(R.id.spinner);
+        scanButton = findViewById(R.id.scanButton);
 
-        // setSupportProgressBarIndeterminateVisibility(true);
-
-        nmapbin=NmapBinUtil.determineNmapBinLocation(sharedPrefs, getString(R.string.pref_default_binaryloc), getFilesDir().getParent());
-        shellToRun="sh";
-        Log.i("NetworkMapper","shell: "+shellToRun+" nmapbin: "+nmapbin);
+        nmapbin = NmapBinUtil.determineNmapBinLocation(this, sharedPrefs);
+        shellToRun = "sh";
+        Log.i(TAG, "shell: " + shellToRun + " nmapbin: " + nmapbin);
 
         if (savedInstanceState != null) {
-            Log.i("NetworkMapper","RestoreState()");
+            Log.i(TAG, "RestoreState()");
             outputView.setText(savedInstanceState.getString("outputView"));
+            shellToRun = savedInstanceState.getString("shellToRun", "sh");
         } else {
             outputView.setText("");
             displaySuInfo();
         }
-        if (!isBinaryHere(false)) {
-            askToDownload();
-        }
+
+        prepareBundledData();
     }
 
-    private void askToDownload() {
-        DialogInterface.OnClickListener dialogClickListener = new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                if (which == DialogInterface.BUTTON_POSITIVE) {
-                        downloadAll();
-                }
-            }
-        };
+    @Override
+    protected void onDestroy() {
+        if (extractProgressDialog != null && extractProgressDialog.isShowing()) {
+            extractProgressDialog.dismiss();
+        }
+        if (cancelDialog != null && cancelDialog.isShowing()) {
+            cancelDialog.dismiss();
+        }
+        assetExecutor.shutdown();
+        super.onDestroy();
+    }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-        builder.setMessage(getString(R.string.dlg_ask2download))
-                .setPositiveButton(getString(R.string.dlg_ask2download_yes), dialogClickListener)
-                .setNegativeButton(getString(R.string.dlg_ask2download_no), dialogClickListener)
-                .show();
+    private void prepareBundledData() {
+        if (NmapAssetUtil.isDataUpToDate(this)) {
+            dataReady = true;
+            if (!isBinaryHere(false)) {
+                outputView.append(getString(R.string.info_binary_notok) + nmapbin + "\n");
+            }
+            return;
+        }
+
+        dataReady = false;
+        scanButton.setEnabled(false);
+        outputView.append(getString(R.string.info_extracting_data));
+        extractProgressDialog.show();
+
+        final Context appContext = getApplicationContext();
+        assetExecutor.execute(() -> {
+            try {
+                NmapAssetUtil.ensureDataExtracted(appContext, (extracted, total) ->
+                        mainHandler.post(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                extractProgressDialog.setIndeterminate(false);
+                                extractProgressDialog.setMax(total);
+                                extractProgressDialog.setProgress(extracted);
+                            }
+                        }));
+                mainHandler.post(() -> {
+                    dataReady = true;
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (extractProgressDialog.isShowing()) {
+                        extractProgressDialog.dismiss();
+                    }
+                    scanButton.setEnabled(true);
+                    outputView.append(getString(R.string.info_data_ready));
+                    if (!isBinaryHere(false)) {
+                        outputView.append(getString(R.string.info_binary_notok) + nmapbin + "\n");
+                    }
+                    scrollToBottom();
+                });
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to extract bundled Nmap data files", e);
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (extractProgressDialog.isShowing()) {
+                        extractProgressDialog.dismiss();
+                    }
+                    scanButton.setEnabled(true);
+                    outputView.append(getString(R.string.info_data_error) + e.getMessage() + "\n");
+                    scrollToBottom();
+                });
+            }
+        });
     }
 
     private void displaySuInfo() {
         if (ProcessUtil.canRunRootCommands()) {
             outputView.append(getString(R.string.info_gotroot));
-            shellToRun="su";
+            shellToRun = "su";
         } else {
             outputView.append(getString(R.string.info_noroot));
         }
@@ -160,7 +197,6 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        // Inflate the menu; this adds items to the action bar if it is present.
         getMenuInflater().inflate(R.menu.menu_main, menu);
         return true;
     }
@@ -168,94 +204,96 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onSaveInstanceState(Bundle savedInstanceState) {
         savedInstanceState.putString("outputView", outputView.getText().toString());
-
-        // Always call the superclass so it can save the view hierarchy state
+        savedInstanceState.putString("shellToRun", shellToRun);
         super.onSaveInstanceState(savedInstanceState);
     }
 
-    public void cancelScan () {
-        Log.i("NetworkMapper","Started Canceling scan!");
+    public void cancelScan() {
+        Log.i(TAG, "Started Canceling scan!");
         cancelDialog.show();
-        // Toast.makeText(getApplicationContext(),getString(R.string.toast_scan_canceling), Toast.LENGTH_SHORT).show();
         executeTask.cancel(true);
         Thread cancelThread = new Thread() {
             @Override
             public void run() {
                 try {
-                    String killstr = new String("/system/bin/kill -9 "+ ProcessUtil.getppid(ProcessUtil.getpid(scanProcess),shellToRun));
-                    Log.i("NetworkMapper","Executing kill: "+killstr);
-                    Runtime.getRuntime().exec(killstr);
+                    if (scanProcess != null) {
+                        Integer pid = ProcessUtil.getpid(scanProcess);
+                        if (pid != null) {
+                            Integer childPid = ProcessUtil.getppid(pid, shellToRun);
+                            if (childPid != null) {
+                                String killstr = "/system/bin/kill -9 " + childPid;
+                                Log.i(TAG, "Executing kill: " + killstr);
+                                Runtime.getRuntime().exec(killstr);
+                            }
+                        }
+                        scanProcess.destroy();
+                    }
                 } catch (IOException e) {
-                    Log.e("NetworkMapper", "Error killing process");
+                    Log.e(TAG, "Error killing process", e);
                 }
             }
         };
-        Log.i("NetworkMapper","Starting canceling thread.");
+        Log.i(TAG, "Starting canceling thread.");
         cancelThread.start();
     }
 
-    public void onScanButtonClick (View v) {
-        StringBuilder sbcmdline = new StringBuilder("");
-
-        String profileopt;
-
+    public void onScanButtonClick(View v) {
         if (startedScan) {
             cancelScan();
             return;
         }
 
-        nmapbin=NmapBinUtil.determineNmapBinLocation(sharedPrefs, getString(R.string.pref_default_binaryloc), getFilesDir().getParent());
+        if (!dataReady) {
+            Toast.makeText(this, getString(R.string.dlg_progress_title_extraction), Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-        // Spinner options - TODO: check if array is large enough
-        String scanSwitches[]=getResources().getStringArray(R.array.scan_values_array);
-        profileopt=" "+scanSwitches[spinner.getSelectedItemPosition()]+" ";
+        nmapbin = NmapBinUtil.determineNmapBinLocation(this, sharedPrefs);
+        if (!isBinaryHere(false)) {
+            outputView.append(getString(R.string.info_binary_notok) + nmapbin + "\n");
+            scrollToBottom();
+            return;
+        }
 
-        // get defaultopts;
-        String defaultopts=sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+        File dataDir = NmapBinUtil.getDataDir(this);
 
-        sbcmdline.append(SanitUtil.PoorManFilter(nmapbin));
-        // add defaultopts if there any
-        if (defaultopts.length()>0) {
+        String[] scanSwitches = getResources().getStringArray(R.array.scan_values_array);
+        String profileopt = " " + scanSwitches[spinner.getSelectedItemPosition()] + " ";
+
+        String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+
+        StringBuilder sbcmdline = new StringBuilder();
+        sbcmdline.append(NmapBinUtil.shellQuote(nmapbin));
+        sbcmdline.append(" --datadir ");
+        sbcmdline.append(NmapBinUtil.shellQuote(dataDir.getAbsolutePath()));
+
+        if (defaultopts.length() > 0) {
             sbcmdline.append(" ");
             sbcmdline.append(SanitUtil.PoorManFilter(defaultopts));
             sbcmdline.append(" ");
         }
-        // add profile options
         sbcmdline.append(profileopt);
         sbcmdline.append(" ");
-        // add target and any options from editText
         sbcmdline.append(SanitUtil.PoorManFilter(editText.getText().toString()));
         String cmdline = sbcmdline.toString();
-        Log.i("NetworkMapper", "Executing: " + cmdline);
+
+        Log.i(TAG, "Executing: " + cmdline);
         outputView.append(getString(R.string.info_executing) + cmdline + "\n");
 
         scanButton.setText(getString(R.string.scanbutton_stop));
-        startedScan=true;
+        startedScan = true;
 
         executeTask = new ExecuteTask(this);
         executeTask.execute(cmdline);
-
-        sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override
-            public void onCancel(DialogInterface dialog) {
-                executeTask.cancel(true);
-            }
-        });
-
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        // Handle action bar item clicks here. The action bar will
-        // automatically handle clicks on the Home/Up button, so long
-        // as you specify a parent activity in AndroidManifest.xml.
         int id = item.getItemId();
 
         if (id == R.id.action_settings) {
             Intent i = new Intent(getApplicationContext(), SettingsActivity.class);
             startActivityForResult(i, 1);
-        } else if (id == R.id.action_download) {
-            downloadAll();
         } else if (id == R.id.action_clear) {
             outputView.setText("");
         } else if (id == R.id.action_share) {
@@ -268,13 +306,15 @@ public class MainActivity extends AppCompatActivity {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_title), outputView.getText());
             clipboard.setPrimaryClip(clip);
-            Toast.makeText(getApplicationContext(),getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
+            Toast.makeText(getApplicationContext(), getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
         } else if (id == R.id.action_displayip) {
             outputView.append(NetUtil.getIPs());
         } else if (id == R.id.action_about) {
+            String aboutText = getString(R.string.aboutdlg_text) +
+                    "\nBundled Nmap: " + NmapAssetUtil.getBundledNmapVersion(this);
             AlertDialog.Builder aboutbuilder = new AlertDialog.Builder(this);
-            AlertDialog aboutdlg = aboutbuilder.setTitle(getString(R.string.aboutdlg_title)).
-                setMessage(getString(R.string.aboutdlg_text)).create();
+            AlertDialog aboutdlg = aboutbuilder.setTitle(getString(R.string.aboutdlg_title))
+                    .setMessage(aboutText).create();
             aboutdlg.show();
         }
         return super.onOptionsItemSelected(item);
@@ -289,70 +329,61 @@ public class MainActivity extends AppCompatActivity {
             return true;
         } else {
             if (displayOutput) {
-                outputView.append(getString(R.string.info_binary_notok));
+                outputView.append(getString(R.string.info_binary_notok) + nmapbin + "\n");
             }
             return false;
         }
     }
 
-    private void scrollToBottom()
-    {
-        scrollView.post(new Runnable()
-        {
-            public void run()
-            {
-                scrollView.smoothScrollTo(0, outputView.getBottom());
-            }
-        });
+    private void scrollToBottom() {
+        scrollView.post(() -> scrollView.smoothScrollTo(0, outputView.getBottom()));
     }
 
-    private class ExecuteTask extends AsyncTask<String,String,String> {
+    private class ExecuteTask extends AsyncTask<String, String, String> {
         final Context context;
         PowerManager.WakeLock mWakeLock;
 
+        public ExecuteTask(Context context) {
+            this.context = context;
+        }
+
         @Override
         protected String doInBackground(String... sParm) {
-            String cmdline=sParm[0];
-            String pstdout=null;
-            StringBuilder wholeoutput = new StringBuilder("");
-            String[] commands = { cmdline };
-
-            DataOutputStream outputStream;
-            BufferedReader inputStream;
-
-//            Process scanProcess;
+            String cmdline = sParm[0];
+            String pstdout;
+            StringBuilder wholeoutput = new StringBuilder();
+            String[] commands = {cmdline};
 
             try {
                 ProcessBuilder processBuilder = new ProcessBuilder(shellToRun);
                 processBuilder.redirectErrorStream(true);
                 scanProcess = processBuilder.start();
 
-                outputStream = new DataOutputStream(scanProcess.getOutputStream());
-                inputStream = new BufferedReader(new InputStreamReader(scanProcess.getInputStream()));
+                DataOutputStream outputStream = new DataOutputStream(scanProcess.getOutputStream());
+                BufferedReader inputStream = new BufferedReader(new InputStreamReader(scanProcess.getInputStream()));
 
                 for (String single : commands) {
-                    Log.i("NetworkMapper","Single Executing: "+single);
+                    Log.i(TAG, "Single Executing: " + single);
                     outputStream.writeBytes(single + "\n");
                     outputStream.flush();
                 }
                 outputStream.writeBytes("exit\n");
                 outputStream.flush();
-                while (((pstdout = inputStream.readLine()) != null)) {
+                while ((pstdout = inputStream.readLine()) != null) {
                     if (isCancelled()) {
                         scanProcess.destroy();
                         break;
                     } else {
-                        if (pstdout != null) {
-                            pstdout = pstdout + "\n";
-                            wholeoutput.append(pstdout);
-                        }
-                        Log.i("NetworkMapper", "Stdout: " + pstdout);
-                        publishProgress(pstdout, null);
-                        pstdout = null;
+                        String line = pstdout + "\n";
+                        wholeoutput.append(line);
+                        Log.i(TAG, "Stdout: " + line);
+                        publishProgress(line, null);
                     }
                 }
 
-                if (!isCancelled()) scanProcess.waitFor();
+                if (!isCancelled()) {
+                    scanProcess.waitFor();
+                }
             } catch (IOException | InterruptedException e) {
                 throw new RuntimeException(e);
             }
@@ -362,551 +393,42 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         protected void onPreExecute() {
-            // super.onPreExecute();
-            // take CPU lock to prevent CPU from going off if the user
-            // presses the power button during download
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                    getClass().getName());
+            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getClass().getName());
             mWakeLock.acquire();
 
-            Toast.makeText(context,getString(R.string.toast_scan_started), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, getString(R.string.toast_scan_started), Toast.LENGTH_SHORT).show();
         }
 
         @Override
         protected void onProgressUpdate(String... progress) {
-            // super.onProgressUpdate(progress);
-            if (progress[0]!=null) outputView.append(progress[0]);
-            if (progress[1]!=null) outputView.append(progress[1]);
+            if (progress[0] != null) outputView.append(progress[0]);
+            if (progress[1] != null) outputView.append(progress[1]);
             scrollToBottom();
         }
 
-        public ExecuteTask(Context context) {
-            this.context = context;
-        }
-
-        protected void cleanupOnEnd () {
-            mWakeLock.release();
-            setSupportProgressBarIndeterminateVisibility(false);
-            startedScan=false;
+        protected void cleanupOnEnd() {
+            if (mWakeLock != null && mWakeLock.isHeld()) {
+                mWakeLock.release();
+            }
+            startedScan = false;
             scanButton.setText(getString(R.string.scanbtn));
             scrollToBottom();
         }
 
         @Override
-        protected void onCancelled () {
+        protected void onCancelled() {
             cleanupOnEnd();
-            cancelDialog.dismiss();
-            Toast.makeText(context,getString(R.string.toast_scan_canceled), Toast.LENGTH_SHORT).show();
+            if (cancelDialog.isShowing()) {
+                cancelDialog.dismiss();
+            }
+            Toast.makeText(context, getString(R.string.toast_scan_canceled), Toast.LENGTH_SHORT).show();
         }
 
         @Override
         protected void onPostExecute(String result) {
             cleanupOnEnd();
-            // For future: add scan to history scans
-            // if (result!=null) outputView.append(result);
-            Toast.makeText(context,getString(R.string.toast_scan_finished), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, getString(R.string.toast_scan_finished), Toast.LENGTH_SHORT).show();
         }
-
     }
-
-    private class DownloadTask extends AsyncTask<String,Integer,String> {
-        final Context context;
-        PowerManager.WakeLock mWakeLock;
-        String dlurl;
-        String dlfn;
-        String dlprefix;
-
-        @Override
-        protected String doInBackground(String... sParm) {
-            InputStream input = null;
-            OutputStream output = null;
-            HttpURLConnection connection = null;
-            try {
-                dlurl=sParm[0];
-                dlfn=sParm[1];
-                dlprefix=sParm[2];
-                URL url = new URL(sParm[0]);
-                Log.i("NetworkMapper","Downloading URL: "+url.toString());
-                connection = (HttpURLConnection) url.openConnection();
-                connection.connect();
-
-                // expect HTTP 200 OK, so we don't mistakenly save error report
-                // instead of the file
-                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    return "Server returned HTTP " + connection.getResponseCode()
-                            + " " + connection.getResponseMessage();
-                }
-
-                // this will be useful to display download percentage
-                // might be -1: server did not report the length
-                int fileLength = connection.getContentLength();
-
-                // download the file
-                input = connection.getInputStream();
-                // output = new FileOutputStream("/sdcard/file_name.extension");
-                Log.i("NetworkMapper","Downloading to: "+sParm[1]);
-                output = new FileOutputStream(sParm[1]);
-
-
-                byte data[] = new byte[4096];
-                long total = 0;
-                int count;
-                while ((count = input.read(data)) != -1) {
-                    // allow canceling with back button
-                    if (isCancelled()) {
-                        input.close();
-                        return null;
-                    }
-                    total += count;
-                    // publishing the progress....
-                    if (fileLength > 0) // only if total length is known
-                        this.publishProgress((int) (total * 100 / fileLength));
-                    output.write(data, 0, count);
-                }
-            } catch (Exception e) {
-                return e.toString();
-            } finally {
-                try {
-                    if (output != null)
-                        output.close();
-                    if (input != null)
-                        input.close();
-                } catch (IOException ignored) {
-                }
-
-                if (connection != null)
-                    connection.disconnect();
-            }
-            return null;
-        }
-
-        @Override
-        protected void onPreExecute() {
-            // super.onPreExecute();
-            // take CPU lock to prevent CPU from going off if the user
-            // presses the power button during download
-            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                    getClass().getName());
-            mWakeLock.acquire();
-            sharedProgressDialog.show();
-        }
-
-        @Override
-        protected void onProgressUpdate(Integer... progress) {
-            // super.onProgressUpdate(progress);
-            // if we get here, length is known, now set indeterminate to false
-            sharedProgressDialog.setIndeterminate(false);
-            sharedProgressDialog.setMax(100);
-            sharedProgressDialog.setProgress(progress[0]);
-            sharedProgressDialog.setMessage(getString(R.string.dlg_progress_title_download));
-        }
-
-        public DownloadTask(Context context) {
-            this.context = context;
-        }
-
-    }
-
-    private class UnzipTask extends AsyncTask<String,Integer,String> {
-        private final Context context;
-        private PowerManager.WakeLock mWakeLock;
-        int per;
-        String dlprefix;
-        int maxfiles;
-
-        public UnzipTask(Context context) {
-            this.context = context;
-        }
-
-        @Override
-        protected String doInBackground(String... sParm) {
-            String zipfn=sParm[0];
-            String dest=sParm[1];
-            dlprefix=sParm[2];
-            per=0;
-            maxfiles=10;
-            try {
-                // set maximum to number of compress files
-                ZipFile zip = new ZipFile(zipfn);
-                maxfiles=zip.size();
-                sharedProgressDialog.setMax(maxfiles);
-
-                FileInputStream fin = new FileInputStream(zipfn);
-                ZipInputStream zin = new ZipInputStream(fin);
-                ZipEntry ze;
-                while ((ze = zin.getNextEntry()) != null) {
-                    Log.v("NetworkMapper", "Unzipping " + ze.getName());
-
-                    if (ze.isDirectory()) {
-                        FileUtil.makedir(dest + ze.getName());
-                    } else {
-                        per++;
-                        publishProgress(per);
-
-                        int size;
-                        byte[] buffer = new byte[2048];
-
-                        FileOutputStream outStream = new FileOutputStream(dest+ze.getName());
-                        BufferedOutputStream bufferOut = new BufferedOutputStream(outStream, buffer.length);
-
-                        while((size = zin.read(buffer, 0, buffer.length)) != -1) {
-                            bufferOut.write(buffer, 0, size);
-                        }
-
-                        bufferOut.flush();
-                        bufferOut.close();
-                    }
-
-                }
-                zin.close();
-                new File(zipfn).delete(); // delete file after successful unzip
-            } catch (Exception e) {
-                Log.e("NetworkMapper", "unzip", e);
-            }
-            return dest;
-        }
-
-        @Override
-        protected void onPreExecute() {
-            // super.onPreExecute();
-            sharedProgressDialog.setMessage(getString(R.string.dlg_progress_title_extraction));
-            sharedProgressDialog.show();
-        }
-
-        protected void onProgressUpdate(Integer... progress) {
-            sharedProgressDialog.setMax(maxfiles);
-            sharedProgressDialog.setProgress(per);
-        }
-
-    }
-
-    private class SimpleHttpTask extends AsyncTask<String, Void, String> {
-        private final Context context;
-        private PowerManager.WakeLock mWakeLock;
-
-        public SimpleHttpTask(Context context) {
-            this.context = context;
-        }
-
-        @Override
-        protected String doInBackground(String... params) {
-            String urllink = params[0];
-
-            String str;
-
-            Integer count = 0;
-            Integer maxTries = 3;
-            while(true) {
-                URL url;
-                try {
-                    url = new URL(urllink);
-                    Log.i("NetworkMapper", "Downloading from URL: " + url.toString() + "\n");
-                    HttpURLConnection httpurlconn = (HttpURLConnection) url.openConnection();
-                    httpurlconn.setInstanceFollowRedirects(true);
-                    httpurlconn.connect();
-
-                    InputStream in = new BufferedInputStream(httpurlconn.getInputStream());
-                    BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(in));
-
-                    str = bufferedReader.readLine();
-                    in.close();
-                    httpurlconn.disconnect();
-                    Log.i("NetworkMapper", "Downloaded " + str);
-                    return str;
-                } catch (MalformedURLException e) {
-                    // throw new RuntimeException(e);
-                    Log.e("NetworkMapper", "MalformedURL: " + urllink);
-                    return null;
-                } catch (IOException e) {
-                    // throw new RuntimeException(e);
-                    Log.e("NetworkMapper", "IOException: " + urllink);
-                    //outputView.append(getString(R.string.output_error_download_ioexception)+count.toString()+"\n");
-                    if (++count == maxTries) {
-                        Log.e("NetworkMapper", "Reached maximum tries");
-                        return null;
-                    }
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException e1) {
-                        Log.e("NetworkMapper","ThreadSleep");
-                    }
-                }
-            }
-        }
-
-        @Override
-        protected void onPreExecute() {
-            // super.onPreExecute();
-            // take CPU lock to prevent CPU from going off if the user
-            // presses the power button during download
-            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                    getClass().getName());
-            mWakeLock.acquire();
-            outputView.append(getString(R.string.output_downloading_version_file));
-            sharedProgressDialog.show();
-        }
-
-        @Override
-        protected void onPostExecute(String result) {
-            mWakeLock.release();
-            sharedProgressDialog.dismiss();
-            if (result == null) {
-                // XXX reporting with null doesn't make sense
-                outputView.append(getString(R.string.toast_download_version_error)+"\n");
-                // Toast.makeText(context, getString(R.string.toast_download_version_error) + result, Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            outputView.append(getString(R.string.toast_download_version_ok) + "\n");
-            //Toast.makeText(context,getString(R.string.toast_download_version_ok), Toast.LENGTH_SHORT).show();
-
-            doneFallback=false;
-            archs=donexteabi();
-            downloadBinary(result,archs);
-        }
-
-    }
-
-    private void downloadAll () {
-        currentEabi = 0;
-        nmapurl=sharedPrefs.getString("pref_updateurl",getString(R.string.pref_default_updateurl));
-        final SimpleHttpTask verTask = new SimpleHttpTask(this);
-        String versionurl = nmapurl + "/nmap-latest.txt";
-        outputView.append("Downloading from: "+versionurl+"\n");
-        verTask.execute(versionurl);
-
-        sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override
-            public void onCancel(DialogInterface dialog) {
-                verTask.cancel(true);
-            }
-        });
-    }
-
-    private String donexteabi() {
-        switch (currentEabi++) {
-            case 0:
-                return Build.CPU_ABI;
-            case 1:
-                return Build.CPU_ABI2;
-        }
-        return null;
-    }
-
-    private void downloadBinary(final String prefixfn, String eabi) {
-        String appdir = getFilesDir().getParent();
-        String bindir = appdir + "/bin";
-        String dldir = appdir + "/dl";
-        String root = Environment.getExternalStorageDirectory().toString();
-        final String datadldir = root + "/opt";
-
-        Log.i("NetworkMapper", "Using bindir:" + bindir + ", dldir:" + dldir);
-        FileUtil.makedir(bindir);
-        FileUtil.makedir(dldir);
-
-        String binaryfn=prefixfn+"-binaries-"+eabi+".zip";
-
-        Log.i("NetworkMapper","Using binaryfn: "+binaryfn);
-        outputView.append(getString(R.string.output_using_binary_filename) + binaryfn + ".\n");
-
-        final DownloadTask binaryTask = new DownloadTask(this) {
-            @Override
-            protected void onPostExecute(String result) {
-                sharedProgressDialog.dismiss();
-                if (result != null) {
-                    mWakeLock.release();
-                    String nextEabi = donexteabi();
-                    archs = archs+":"+nextEabi;
-                    if (nextEabi==null) {
-                        if (doneFallback) {
-                            // Toast.makeText(context, getString(R.string.toast_dowload_binary_error) + result, Toast.LENGTH_LONG).show();
-                            outputView.append(getString(R.string.output_no_more_architectures_to_try) + ": " + result + ": "+archs+"\n");
-                        } else {
-                            outputView.append(getString(R.string.output_trying_fallback_archs));
-                            if (archs.contains("mips")) {
-                                nextEabi = "mips";
-                            }
-                            if (archs.contains("x86")) {
-                                nextEabi = "x86";
-                            }
-                            if (archs.contains("arm")) {
-                                nextEabi = "armeabi";
-                            }
-                            doneFallback=true;
-                            downloadBinary(prefixfn, nextEabi);
-                        }
-                    } else {
-                        outputView.append(getString(R.string.output_trying_following_arch) + nextEabi + "\n");
-                        // Toast.makeText(context, getString(R.string.toast_download_binary_nextarch)+ nextEabi,Toast.LENGTH_LONG).show();
-                        downloadBinary(prefixfn, nextEabi);
-                    }
-                    return;
-                }
-
-                outputView.append(getString(R.string.toast_download_binary_ok) + "\n");
-                //Toast.makeText(context,getString(R.string.toast_download_binary_ok), Toast.LENGTH_SHORT).show();
-
-                String bindir = getFilesDir().getParent() + "/bin/";
-
-                final UnzipTask binzipTask = new UnzipTask(this.context) {
-                    @Override
-                    protected void onPostExecute(String result) {
-                        sharedProgressDialog.dismiss();
-                        outputView.append(getString(R.string.toast_binary_extraction_ok)+"\n");
-//                        Toast.makeText(context,getString(R.string.toast_binary_extraction_ok), Toast.LENGTH_SHORT).show();
-                        Log.i("NetworkMapper","Completed. Directory: "+result);
-                        String bindir = getFilesDir().getParent() + "/bin/";
-                        String[] commands = {"ncat", "ndiff", "nmap", "nping"};
-                        try {
-                            for (String singlecommand : commands) {
-                                Runtime.getRuntime().exec("/system/bin/chmod 755 " + bindir + singlecommand);
-                            }
-                        } catch (IOException e) {
-                            outputView.append(getString(R.string.output_error_setting_permission)+"\n");
-                            // Toast.makeText(context,"Error setting permissions", Toast.LENGTH_SHORT).show();
-                            Log.e("NetworkMapper","IO Exception: \n"+e.toString());
-                        }
-
-                        Log.i("NetworkMapper","Data: Using prefix: "+dlprefix);
-
-                        File myDir = new File(datadldir+"/"+dlprefix);
-
-                        if(myDir.isDirectory()) {
-                            DialogInterface.OnClickListener dialogClickListener = new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    if (which == DialogInterface.BUTTON_POSITIVE) {
-                                        downloadData(dlprefix);
-                                    } else {
-                                        SharedPreferences sharedPref = context.getSharedPreferences(context.getPackageName() + "_preferences", Context.MODE_PRIVATE);
-                                        SharedPreferences.Editor editor = sharedPref.edit();
-                                        editor.putString(getString(R.string.nmapbin_version), prefixfn);
-                                        editor.apply();
-                                    }
-                                }
-                            };
-
-                            AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                            builder.setMessage(getString(R.string.dlg_ask2downloaddata))
-                                    .setPositiveButton(getString(R.string.dlg_ask2download_yes), dialogClickListener)
-                                    .setNegativeButton(getString(R.string.dlg_ask2download_no), dialogClickListener)
-                                    .show();
-                        } else {
-                            downloadData(dlprefix);
-                        }
-                    }
-                };
-                binzipTask.execute(dlfn, bindir, dlprefix);
-
-                sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override
-                    public void onCancel(DialogInterface dialog) {
-                        binzipTask.cancel(true);
-                    }
-                });
-
-                mWakeLock.release();
-            }
-        };
-        binaryTask.execute(nmapurl+"/"+binaryfn, dldir + "/" + binaryfn, prefixfn, appdir);
-
-        sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override
-            public void onCancel(DialogInterface dialog) {
-                binaryTask.cancel(true);
-            }
-        });
-    }
-
-    private void downloadData(final String prefixfn) {
-        String root = Environment.getExternalStorageDirectory().toString();
-        final String datadldir = root + "/opt";
-
-        Log.i("NetworkMapper", "Using datadldir: " + datadldir);
-        FileUtil.makedir(datadldir);
-
-        String datafn = prefixfn + "-data.zip";
-
-        outputView.append(getString(R.string.output_download_datafn)+datafn+"\n");
-
-        final DownloadTask dataTask = new DownloadTask(this) {
-            @Override
-            protected void onPostExecute(String result) {
-                sharedProgressDialog.dismiss();
-                if (result != null) {
-                    outputView.append(getString(R.string.toast_data_download_error) + result);
-                    // Toast.makeText(context, getString(R.string.toast_data_download_error) + result, Toast.LENGTH_LONG).show();
-                    mWakeLock.release();
-                    return;
-                }
-                outputView.append(getString(R.string.toast_data_download_ok) + "\n");
-                // Toast.makeText(context, getString(R.string.toast_data_download_ok), Toast.LENGTH_SHORT).show();
-
-                String datadir = Environment.getExternalStorageDirectory().toString() + "/opt/";
-                final UnzipTask datazipTask = new UnzipTask(this.context) {
-                    @Override
-                    protected void onPostExecute(String result) {
-                        SharedPreferences sharedPref = context.getSharedPreferences(context.getPackageName() + "_preferences",Context.MODE_PRIVATE);
-                        final String oldver=sharedPref.getString(getString(R.string.nmapbin_version),"");
-
-                        if (!oldver.equals("") && !oldver.equals(prefixfn)) {
-                            SharedPreferences.Editor editor = sharedPref.edit();
-                            editor.putString(getString(R.string.nmapbin_version), prefixfn);
-                            editor.apply();
-                            DialogInterface.OnClickListener dialogClickListener = new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    if (which == DialogInterface.BUTTON_POSITIVE) {
-                                        Log.i("NetworkMapper","deleting recursively!");
-                                        FileUtil.DeleteRecursive(new File(datadldir + "/" + oldver));
-                                    }
-                                }
-                            };
-
-                            AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this);
-                            builder.setMessage(getString(R.string.dlg_ask2deletedata)+" "+oldver)
-                                    .setPositiveButton(getString(R.string.dlg_ask2delete_yes), dialogClickListener)
-                                    .setNegativeButton(getString(R.string.dlg_ask2delete_no), dialogClickListener)
-                                    .show();
-                        } else {
-                            Log.i("NetworkMapper","No need to delete recursively!");
-                        }
-                        sharedProgressDialog.dismiss();
-                        Toast.makeText(context, getString(R.string.toast_data_extraction_ok), Toast.LENGTH_SHORT).show();
-                        Log.i("NetworkMapper", "Data Completed. Directory: " + result);
-
-                        // Everything is finished: download and unzipping, check & display
-                        isBinaryHere(true);
-                    }
-
-
-                };
-                datazipTask.execute(dlfn, datadir, dlprefix);
-
-                sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override
-                    public void onCancel(DialogInterface dialog) {
-                        datazipTask.cancel(true);
-                    }
-                });
-
-                mWakeLock.release();
-            }
-        };
-        Log.i("NetworkMapper", "Executing using: " + nmapurl + "/" + datafn );
-        dataTask.execute(nmapurl + "/" + datafn, datadldir + "/" + datafn, prefixfn, datadldir);
-
-        sharedProgressDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override
-            public void onCancel(DialogInterface dialog) {
-                dataTask.cancel(true);
-            }
-        });
-    }
-
-
-
 }

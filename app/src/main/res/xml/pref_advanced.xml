@@ -2,12 +2,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <EditTextPreference
-        android:key="pref_updateurl"
-        android:title="@string/pref_title_updateurl"
-        android:defaultValue="@string/pref_default_updateurl"
-        app:iconSpaceReserved="false" />
-
-    <EditTextPreference
         android:key="pref_binaryloc"
         android:title="@string/pref_title_binaryloc"
         android:defaultValue="@string/pref_default_binaryloc"

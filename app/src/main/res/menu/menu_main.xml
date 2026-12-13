@@ -6,8 +6,6 @@
         android:orderInCategory="100" app:showAsAction="never" />
     <item android:id="@+id/action_clear" android:title="@string/action_clear"
         android:orderInCategory="101" app:showAsAction="never" />
-    <item android:id="@+id/action_download" android:title="@string/action_download"
-        android:orderInCategory="102" app:showAsAction="never" />
     <item android:id="@+id/action_share" android:title="@string/action_share"
         android:orderInCategory="103" app:showAsAction="never" />
     <item android:id="@+id/action_copy2clipboard" android:title="@string/action_copy2clipboard"
