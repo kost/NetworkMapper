@@ -18,6 +18,11 @@ android {
         }
     }
 
+    androidResources {
+        // nmap-data.zip is already deflate-compressed; avoid double-compression in APK/AAB
+        noCompress += 'zip'
+    }
+
     packaging {
         jniLibs {
             // Android 10+ only allows non-root apps to execve() binaries from nativeLibraryDir,
@@ -54,7 +59,8 @@ android {
         releaseStoreFilePath = System.getProperty('user.home') + releaseStoreFilePath.substring(1)
     }
 
-    def hasReleaseSigning = releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+    def disableSigning = project.findProperty('disableSigning')?.toString()?.toBoolean() ?: false
+    def hasReleaseSigning = !disableSigning && releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
     if (project.findProperty('requireSigning')?.toString()?.toBoolean() && !hasReleaseSigning) {
         throw new GradleException(
             'Release signing is required but not configured. Set NETWORKMAPPER_STORE_FILE, ' +
@@ -108,7 +114,7 @@ def verifyBundledNmap = tasks.register('verifyBundledNmap') {
                 }
             }
         }
-        ['nmap-services', 'nse_main.lua', 'manifest.txt'].each { asset ->
+        ['nmap-data.zip', 'nmap-version.txt'].each { asset ->
             def f = file("src/main/assets/nmap/${asset}")
             if (!f.isFile()) {
                 missing << "app/src/main/assets/nmap/${asset}"

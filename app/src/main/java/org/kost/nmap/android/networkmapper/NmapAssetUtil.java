@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.util.Log;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -14,18 +15,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
- * Extracts bundled Nmap data files (nmap-services, scripts, nselib, etc.) from APK assets
- * into Context.getFilesDir()/nmap so they can be passed via --datadir.
+ * Extracts bundled Nmap data files (nmap-services, scripts, nselib, ca-bundle.crt, etc.)
+ * from APK asset nmap/nmap-data.zip into Context.getFilesDir()/nmap so they can be
+ * passed via --datadir. Packing into a single zip asset avoids Google Play / AAPT
+ * stripping individual files such as .class payloads from raw assets/.
  */
 public class NmapAssetUtil {
     private static final String TAG = "NetworkMapper";
     private static final String ASSET_ROOT = "nmap";
+    private static final String DATA_ZIP_ASSET = ASSET_ROOT + "/nmap-data.zip";
     private static final String VERSION_ASSET = ASSET_ROOT + "/nmap-version.txt";
-    private static final String MANIFEST_ASSET = ASSET_ROOT + "/manifest.txt";
+    private static final String FILE_COUNT_ASSET = ASSET_ROOT + "/file-count.txt";
     private static final String STAMP_FILE = ".extracted_version";
     private static final Object EXTRACT_LOCK = new Object();
 
@@ -53,13 +57,7 @@ public class NmapAssetUtil {
             }
 
             AssetManager assets = context.getAssets();
-            List<String> files = readManifest(assets);
-            if (files.isEmpty()) {
-                collectAssetsRecursively(assets, ASSET_ROOT, "", files);
-            }
-            if (files.isEmpty()) {
-                throw new IOException("No bundled Nmap data files found in APK assets/" + ASSET_ROOT);
-            }
+            int expectedTotal = readExpectedFileCount(assets);
 
             File tmpDir = new File(context.getFilesDir(), "nmap.tmp");
             FileUtil.DeleteRecursive(tmpDir);
@@ -68,34 +66,51 @@ public class NmapAssetUtil {
             }
 
             String canonicalTmp = tmpDir.getCanonicalPath() + File.separator;
-            byte[] buffer = new byte[8192];
-            int total = files.size();
+            byte[] buffer = new byte[16384];
             int count = 0;
 
             try {
-                for (String relPath : files) {
-                    File dest = new File(tmpDir, relPath);
-                    String canonicalDest = dest.getCanonicalPath();
-                    if (!canonicalDest.startsWith(canonicalTmp)) {
-                        throw new IOException("Invalid asset path: " + relPath);
-                    }
-                    File parent = dest.getParentFile();
-                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-                        throw new IOException("Failed to create directory: " + parent);
-                    }
-
-                    try (InputStream in = assets.open(ASSET_ROOT + "/" + relPath);
-                         FileOutputStream out = new FileOutputStream(dest)) {
-                        int read;
-                        while ((read = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, read);
+                try (InputStream rawIn = assets.open(DATA_ZIP_ASSET);
+                     ZipInputStream zin = new ZipInputStream(new BufferedInputStream(rawIn, 32768))) {
+                    ZipEntry entry;
+                    while ((entry = zin.getNextEntry()) != null) {
+                        String entryName = entry.getName();
+                        File dest = new File(tmpDir, entryName);
+                        String canonicalDest = dest.getCanonicalPath();
+                        if (!canonicalDest.startsWith(canonicalTmp)) {
+                            throw new SecurityException("Blocked zip path traversal entry: " + entryName);
                         }
-                    }
 
-                    count++;
-                    if (listener != null && (count % 25 == 0 || count == total)) {
-                        listener.onProgress(count, total);
+                        if (entry.isDirectory()) {
+                            if (!dest.isDirectory() && !dest.mkdirs()) {
+                                throw new IOException("Failed to create directory: " + dest);
+                            }
+                        } else {
+                            File parent = dest.getParentFile();
+                            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                                throw new IOException("Failed to create directory: " + parent);
+                            }
+                            try (FileOutputStream out = new FileOutputStream(dest)) {
+                                int read;
+                                while ((read = zin.read(buffer)) != -1) {
+                                    out.write(buffer, 0, read);
+                                }
+                            }
+                            count++;
+                            if (listener != null && (count % 25 == 0 || count == expectedTotal)) {
+                                listener.onProgress(count, expectedTotal);
+                            }
+                        }
+                        zin.closeEntry();
                     }
+                }
+
+                if (count == 0) {
+                    throw new IOException("Bundled Nmap archive is empty: " + DATA_ZIP_ASSET);
+                }
+
+                if (listener != null) {
+                    listener.onProgress(count, Math.max(count, expectedTotal));
                 }
 
                 String stampValue = computeExpectedStamp(context);
@@ -110,7 +125,7 @@ public class NmapAssetUtil {
 
                 Log.i(TAG, "Extracted " + count + " Nmap data files to " + dataDir.getAbsolutePath());
                 return dataDir;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 FileUtil.DeleteRecursive(tmpDir);
                 throw e;
             }
@@ -127,6 +142,18 @@ public class NmapAssetUtil {
         }
     }
 
+    private static int readExpectedFileCount(AssetManager assets) {
+        try (InputStream in = assets.open(FILE_COUNT_ASSET);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line = reader.readLine();
+            if (line != null) {
+                return Integer.parseInt(line.trim());
+            }
+        } catch (IOException | NumberFormatException ignored) {
+        }
+        return 0;
+    }
+
     private static String computeExpectedStamp(Context context) {
         String nmapVer = getBundledNmapVersion(context);
         long lastUpdate = 0L;
@@ -136,45 +163,6 @@ public class NmapAssetUtil {
         } catch (PackageManager.NameNotFoundException ignored) {
         }
         return nmapVer + "@" + lastUpdate;
-    }
-
-    private static List<String> readManifest(AssetManager assets) {
-        List<String> entries = new ArrayList<>();
-        try (InputStream in = assets.open(MANIFEST_ASSET);
-             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String trimmed = line.trim();
-                if (!trimmed.isEmpty()) {
-                    entries.add(trimmed);
-                }
-            }
-        } catch (IOException ignored) {
-            // Fall back to recursive AssetManager.list()
-        }
-        return entries;
-    }
-
-    private static void collectAssetsRecursively(AssetManager assets, String assetDir, String relPrefix, List<String> out) throws IOException {
-        String[] children = assets.list(assetDir);
-        if (children == null || children.length == 0) {
-            return;
-        }
-        for (String child : children) {
-            if ("manifest.txt".equals(child) || "nmap-version.txt".equals(child)) {
-                if (relPrefix.isEmpty()) {
-                    continue;
-                }
-            }
-            String childAssetPath = assetDir + "/" + child;
-            String childRelPath = relPrefix.isEmpty() ? child : relPrefix + "/" + child;
-            String[] grandChildren = assets.list(childAssetPath);
-            if (grandChildren != null && grandChildren.length > 0) {
-                collectAssetsRecursively(assets, childAssetPath, childRelPath, out);
-            } else {
-                out.add(childRelPath);
-            }
-        }
     }
 
     private static String readSmallFile(File file) {

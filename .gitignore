@@ -35,6 +35,7 @@ proguard/
 captures/
 .cxx/
 *.aab
+dist/
 
 # Native nmap cross-compilation build cache and generated outputs (run ./scripts/build-nmap.sh)
 .nmap-build/

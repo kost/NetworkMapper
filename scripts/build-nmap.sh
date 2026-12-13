@@ -296,31 +296,47 @@ install_assets() {
     local stage_dir="$1"
     local nmap_share="${stage_dir}/usr/share/nmap"
     local ncat_share="${stage_dir}/usr/share/ncat"
+    local zip_path="${ASSETS_DIR}/nmap-data.zip"
 
     [[ -d "$nmap_share" ]] || die "Staged nmap data directory missing: ${nmap_share}"
 
-    log "Packaging Nmap data files into ${ASSETS_DIR}"
+    log "Packaging Nmap data files into ${zip_path}"
     rm -rf "$ASSETS_DIR"
     mkdir -p "$ASSETS_DIR"
 
-    cp -R "${nmap_share}/." "$ASSETS_DIR/"
-    if [[ -f "${ncat_share}/ca-bundle.crt" ]]; then
-        cp "${ncat_share}/ca-bundle.crt" "${ASSETS_DIR}/ca-bundle.crt"
-    fi
-
-    # Record version stamp and manifest for fast extraction into filesDir at runtime
-    printf '%s\n' "${NMAP_VERSION}" > "${ASSETS_DIR}/nmap-version.txt"
-    (
-        cd "$ASSETS_DIR"
-        find . -type f ! -name 'manifest.txt' ! -name 'nmap-version.txt' \
-            | sed 's|^\./||' \
-            | LC_ALL=C sort \
-            > manifest.txt
-    )
-
     local count
-    count="$(wc -l < "${ASSETS_DIR}/manifest.txt")"
-    log "Bundled ${count} Nmap data files into assets/nmap (version ${NMAP_VERSION})"
+    count="$(python3 - "$nmap_share" "$ncat_share" "$zip_path" <<'PY'
+import os, sys, zipfile
+
+nmap_share, ncat_share, zip_path = sys.argv[1:4]
+entries = []
+for root, dirs, files in os.walk(nmap_share):
+    dirs.sort()
+    for name in sorted(files):
+        full = os.path.join(root, name)
+        rel = os.path.relpath(full, nmap_share).replace(os.sep, "/")
+        entries.append((rel, full))
+
+ca_bundle = os.path.join(ncat_share, "ca-bundle.crt")
+if os.path.isfile(ca_bundle):
+    entries.append(("ca-bundle.crt", ca_bundle))
+
+entries.sort(key=lambda x: x[0])
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for rel, full in entries:
+        zi = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        with open(full, "rb") as f:
+            zf.writestr(zi, f.read())
+
+print(len(entries))
+PY
+)"
+
+    printf '%s\n' "${NMAP_VERSION}" > "${ASSETS_DIR}/nmap-version.txt"
+    printf '%s\n' "${count}" > "${ASSETS_DIR}/file-count.txt"
+
+    log "Bundled ${count} Nmap data files into ${zip_path} ($(du -h "$zip_path" | awk '{print $1}'), version ${NMAP_VERSION})"
 }
 
 main() {

@@ -5,10 +5,14 @@ SDK_DIR   ?= $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(shell sed -n 's/^sdk\.di
 ADB       ?= $(if $(wildcard $(SDK_DIR)/platform-tools/adb),$(SDK_DIR)/platform-tools/adb,adb)
 ADB_FLAGS ?=
 
-APP_ID      := org.kost.nmap.android.networkmapper
-MAIN_ACT    := $(APP_ID)/.MainActivity
-DEBUG_APK   := app/build/outputs/apk/debug/app-debug.apk
-RELEASE_AAB := app/build/outputs/bundle/release/app-release.aab
+APP_ID              := org.kost.nmap.android.networkmapper
+MAIN_ACT            := $(APP_ID)/.MainActivity
+VERSION             ?= v$(shell sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -n 1)
+DIST_DIR            ?= dist
+DEBUG_APK           := app/build/outputs/apk/debug/app-debug.apk
+RELEASE_APK_SIGNED  := app/build/outputs/apk/release/app-release.apk
+RELEASE_APK_UNSIGNED := app/build/outputs/apk/release/app-release-unsigned.apk
+RELEASE_AAB         := app/build/outputs/bundle/release/app-release.aab
 
 NMAP_OUTPUTS := \
 	app/src/main/jniLibs/arm64-v8a/libnmap.so \
@@ -23,11 +27,12 @@ NMAP_OUTPUTS := \
 	app/src/main/jniLibs/x86/libnmap.so \
 	app/src/main/jniLibs/x86/libncat.so \
 	app/src/main/jniLibs/x86/libnping.so \
-	app/src/main/assets/nmap/manifest.txt
+	app/src/main/assets/nmap/nmap-data.zip \
+	app/src/main/assets/nmap/nmap-version.txt
 
 .DEFAULT_GOAL := apk
 
-.PHONY: all help ensure-nmap nmap apk debug release release-signed bundle aab bundle-signed aab-signed test android-test lint check install run logcat clean distclean
+.PHONY: all help ensure-nmap nmap apk debug release release-signed bundle aab bundle-signed aab-signed dist test android-test lint check install run logcat clean distclean
 
 all: apk
 
@@ -67,6 +72,17 @@ bundle-signed: ensure-nmap ## Build signed release Android App Bundle (.aab) (re
 
 aab-signed: bundle-signed ## Alias for bundle-signed
 
+dist: ensure-nmap ## Build unsigned & signed release APK/AAB into dist/ (networkmapper-<version>-{unsigned,signed}.{apk,aab})
+	@rm -rf $(DIST_DIR)
+	@mkdir -p $(DIST_DIR)
+	$(GRADLE) assembleRelease bundleRelease -PdisableSigning=true
+	cp $(RELEASE_APK_UNSIGNED) $(DIST_DIR)/networkmapper-$(VERSION)-unsigned.apk
+	cp $(RELEASE_AAB) $(DIST_DIR)/networkmapper-$(VERSION)-unsigned.aab
+	$(GRADLE) assembleRelease bundleRelease -PrequireSigning=true
+	cp $(RELEASE_APK_SIGNED) $(DIST_DIR)/networkmapper-$(VERSION)-signed.apk
+	cp $(RELEASE_AAB) $(DIST_DIR)/networkmapper-$(VERSION)-signed.aab
+	@ls -lh $(DIST_DIR)
+
 test: ## Run JVM unit tests
 	$(GRADLE) testDebugUnitTest
 
@@ -88,8 +104,9 @@ run: install ## Build, install, and launch NetworkMapper on device/emulator
 logcat: ## Stream NetworkMapper logcat output
 	$(ADB) $(ADB_FLAGS) logcat -s NetworkMapper
 
-clean: ## Clean Gradle build outputs
+clean: ## Clean Gradle build outputs and dist/
 	$(GRADLE) clean
+	rm -rf $(DIST_DIR)
 
 distclean: clean ## Clean Gradle outputs plus native build cache, jniLibs, and bundled assets
 	rm -rf .nmap-build app/src/main/jniLibs app/src/main/assets/nmap
