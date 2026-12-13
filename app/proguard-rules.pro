@@ -1,20 +1,16 @@
-# Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /data/opt/Android/Sdk/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# NetworkMapper R8 / ProGuard rules
 
-# Add any project specific keep options here:
+# Keep Fragment and ViewModel classes instantiated via reflection on recreation
+-keep public class org.kost.nmap.android.networkmapper.SettingsActivity$SettingsFragment {
+    public <init>();
+}
+-keep public class org.kost.nmap.android.networkmapper.ScanViewModel {
+    public <init>(android.app.Application);
+}
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
--assumenosideeffects class android.util.Log { public static *** d(...); public static *** w(...); public static *** v(...); public static *** i(...); }
-
+# Strip verbose debug/info logging in release builds
+-assumenosideeffects class android.util.Log {
+    public static *** v(...);
+    public static *** d(...);
+    public static *** i(...);
+}

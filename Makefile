@@ -27,7 +27,7 @@ NMAP_OUTPUTS := \
 
 .DEFAULT_GOAL := apk
 
-.PHONY: all help ensure-nmap nmap apk debug release release-signed bundle aab bundle-signed aab-signed lint check install run logcat clean distclean
+.PHONY: all help ensure-nmap nmap apk debug release release-signed bundle aab bundle-signed aab-signed test android-test lint check install run logcat clean distclean
 
 all: apk
 
@@ -67,11 +67,17 @@ bundle-signed: ensure-nmap ## Build signed release Android App Bundle (.aab) (re
 
 aab-signed: bundle-signed ## Alias for bundle-signed
 
+test: ## Run JVM unit tests
+	$(GRADLE) testDebugUnitTest
+
+android-test: ensure-nmap ## Run instrumentation tests on connected device/emulator
+	$(GRADLE) connectedDebugAndroidTest
+
 lint: ensure-nmap ## Run Android lint
 	$(GRADLE) lintDebug
 
-check: ensure-nmap ## Build debug APK, release AAB, and run lint (CI target)
-	$(GRADLE) assembleDebug bundleRelease lintDebug
+check: ensure-nmap ## Run unit tests, build debug APK, release AAB, and run lint (CI target)
+	$(GRADLE) testDebugUnitTest assembleDebug bundleRelease lintDebug
 
 install: apk ## Build and install debug APK to connected device/emulator
 	$(ADB) $(ADB_FLAGS) install -r $(DEBUG_APK)

@@ -27,8 +27,8 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" ./scripts/build-nmap.sh
-      - name: Build debug APK, release bundle and run lint
-        run: ./gradlew assembleDebug bundleRelease lintDebug
+      - name: Run unit tests, build debug APK, release bundle and run lint
+        run: ./gradlew testDebugUnitTest assembleDebug bundleRelease lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: outputs
