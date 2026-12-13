@@ -24,3 +24,11 @@ proguard/
 
 # Log Files
 *.log
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.kotlin/
+captures/
+.cxx/
+*.aab

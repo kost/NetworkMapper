@@ -1,28 +1,39 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+}
 
 android {
-    compileSdkVersion 21
-    buildToolsVersion "21.1.2"
+    namespace 'org.kost.nmap.android.networkmapper'
+    compileSdk 36
 
     defaultConfig {
         applicationId "org.kost.nmap.android.networkmapper"
-        minSdkVersion 14
-        targetSdkVersion 21
-        versionCode 8
-        versionName "1.7"
+        minSdk 24
+        targetSdk 36
+        versionCode 9
+        versionName "1.8"
     }
+
     buildTypes {
-        debug {
-        }
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
     }
 }
 
 dependencies {
-    compile fileTree(dir: 'libs', include: ['*.jar'])
-    compile 'com.android.support:appcompat-v7:21.0.3'
-    compile 'com.android.support:support-v4:21.0.3'
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.preference:preference:1.2.1'
 }

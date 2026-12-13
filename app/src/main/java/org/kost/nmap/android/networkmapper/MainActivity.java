@@ -13,7 +13,10 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.preference.PreferenceManager;
-import android.support.v7.app.ActionBarActivity;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Menu;
@@ -45,7 +48,7 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 
-public class MainActivity extends ActionBarActivity {
+public class MainActivity extends AppCompatActivity {
     private ProgressDialog sharedProgressDialog;
     private ProgressDialog cancelDialog;
     private String nmapurl;
@@ -80,6 +83,17 @@ public class MainActivity extends ActionBarActivity {
         sharedPrefs = PreferenceManager.getDefaultSharedPreferences(this);
 
         setContentView(R.layout.activity_main);
+
+        // Android 15+ (targetSdk 35+) always draws edge-to-edge: keep content clear of system bars and IME
+        final View rootView = findViewById(R.id.rootLayout);
+        final int basePadL = rootView.getPaddingLeft(), basePadT = rootView.getPaddingTop();
+        final int basePadR = rootView.getPaddingRight(), basePadB = rootView.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(basePadL + bars.left, basePadT + bars.top, basePadR + bars.right, basePadB + bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         // ProgressDialog
         sharedProgressDialog = new ProgressDialog(this);
@@ -237,46 +251,31 @@ public class MainActivity extends ActionBarActivity {
         // as you specify a parent activity in AndroidManifest.xml.
         int id = item.getItemId();
 
-        //noinspection SimplifiableIfStatement
-        switch (id) {
-            case R.id.action_settings:
-                Intent i = new Intent(getApplicationContext(), SettingsActivity.class);
-                startActivityForResult(i, 1);
-                break;
-
-            case R.id.action_download:
-                downloadAll();
-                break;
-
-            case R.id.action_clear:
-                outputView.setText("");
-                break;
-
-            case R.id.action_share:
-                Intent sendIntent = new Intent();
-                sendIntent.setAction(Intent.ACTION_SEND);
-                sendIntent.putExtra(Intent.EXTRA_TEXT, outputView.getText());
-                sendIntent.setType("text/plain");
-                startActivity(Intent.createChooser(sendIntent, getText(R.string.share_to)));
-                break;
-
-            case R.id.action_copy2clipboard:
-                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_title), outputView.getText());
-                clipboard.setPrimaryClip(clip);
-                Toast.makeText(getApplicationContext(),getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
-                break;
-
-            case R.id.action_displayip:
-                outputView.append(NetUtil.getIPs());
-                break;
-
-            case R.id.action_about:
-                AlertDialog.Builder aboutbuilder = new AlertDialog.Builder(this);
-                AlertDialog aboutdlg = aboutbuilder.setTitle(getString(R.string.aboutdlg_title)).
-                    setMessage(getString(R.string.aboutdlg_text)).create();
-                aboutdlg.show();
-                break;
+        if (id == R.id.action_settings) {
+            Intent i = new Intent(getApplicationContext(), SettingsActivity.class);
+            startActivityForResult(i, 1);
+        } else if (id == R.id.action_download) {
+            downloadAll();
+        } else if (id == R.id.action_clear) {
+            outputView.setText("");
+        } else if (id == R.id.action_share) {
+            Intent sendIntent = new Intent();
+            sendIntent.setAction(Intent.ACTION_SEND);
+            sendIntent.putExtra(Intent.EXTRA_TEXT, outputView.getText());
+            sendIntent.setType("text/plain");
+            startActivity(Intent.createChooser(sendIntent, getText(R.string.share_to)));
+        } else if (id == R.id.action_copy2clipboard) {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_title), outputView.getText());
+            clipboard.setPrimaryClip(clip);
+            Toast.makeText(getApplicationContext(),getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
+        } else if (id == R.id.action_displayip) {
+            outputView.append(NetUtil.getIPs());
+        } else if (id == R.id.action_about) {
+            AlertDialog.Builder aboutbuilder = new AlertDialog.Builder(this);
+            AlertDialog aboutdlg = aboutbuilder.setTitle(getString(R.string.aboutdlg_title)).
+                setMessage(getString(R.string.aboutdlg_text)).create();
+            aboutdlg.show();
         }
         return super.onOptionsItemSelected(item);
     }

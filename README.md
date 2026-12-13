@@ -1,4 +1,4 @@
-[![Build Status](https://travis-ci.org/kost/NetworkMapper.png)](https://travis-ci.org/kost/NetworkMapper)
+[![Build](https://github.com/kost/NetworkMapper/actions/workflows/build.yml/badge.svg)](https://github.com/kost/NetworkMapper/actions/workflows/build.yml)
 
 # NetworkMapper
 Android frontend for Nmap Security Scanner
@@ -11,15 +11,21 @@ Network Mapper is released under open source license and source is available on 
 
 # Build
 
+Requirements: JDK 17 or newer (21 recommended) and the Android SDK with platform 36.
+The Gradle wrapper downloads the correct Gradle version automatically.
+
 Clone repository, change directory to project and issue following command:
 
-ANDROID_HOME=/opt/Android/Sdk gradle build
+    ANDROID_HOME=/opt/Android/Sdk ./gradlew assembleDebug
+
+To build a release bundle for Google Play (sign it with your upload key afterwards,
+or configure a signingConfig):
+
+    ANDROID_HOME=/opt/Android/Sdk ./gradlew bundleRelease
 
 You can check other tasks available:
 
-ANDROID_HOME=/opt/Android/Sdk gradle tasks
-
-Note: you must have gradle version 2 or higher 
+    ANDROID_HOME=/opt/Android/Sdk ./gradlew tasks
 
 # License
 
