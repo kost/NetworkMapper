@@ -27,6 +27,7 @@ public class ScanService extends Service {
     public static final String ACTION_START = "org.kost.nmap.android.networkmapper.action.START_SCAN";
     public static final String ACTION_STOP = "org.kost.nmap.android.networkmapper.action.STOP_SCAN";
     public static final String EXTRA_TARGET_SUMMARY = "target_summary";
+    public static final String EXTRA_TOOL_NAME = "tool_name";
 
     private static final String CHANNEL_ID = "networkmapper_scan";
     private static final int NOTIFICATION_ID = 1001;
@@ -45,17 +46,24 @@ public class ScanService extends Service {
         String action = intent != null ? intent.getAction() : null;
 
         if (ACTION_STOP.equals(action)) {
-            updateNotification(ScanSession.getInstance().getCurrentTargetSummary(), true);
+            updateNotification(
+                    ScanSession.getInstance().getCurrentTool().getDisplayName(),
+                    ScanSession.getInstance().getCurrentTargetSummary(),
+                    true);
             ScanSession.getInstance().cancelScan();
             return START_NOT_STICKY;
         }
 
+        String toolName = intent != null ? intent.getStringExtra(EXTRA_TOOL_NAME) : null;
+        if (toolName == null || toolName.trim().isEmpty()) {
+            toolName = ScanSession.getInstance().getCurrentTool().getDisplayName();
+        }
         String targetSummary = intent != null ? intent.getStringExtra(EXTRA_TARGET_SUMMARY) : null;
         if (targetSummary == null || targetSummary.trim().isEmpty()) {
             targetSummary = ScanSession.getInstance().getCurrentTargetSummary();
         }
 
-        Notification notification = buildNotification(targetSummary, false);
+        Notification notification = buildNotification(toolName, targetSummary, false);
         int serviceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 : 0;
@@ -121,14 +129,14 @@ public class ScanService extends Service {
         }
     }
 
-    private void updateNotification(String targetSummary, boolean canceling) {
+    private void updateNotification(String toolName, String targetSummary, boolean canceling) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID, buildNotification(targetSummary, canceling));
+            nm.notify(NOTIFICATION_ID, buildNotification(toolName, targetSummary, canceling));
         }
     }
 
-    private Notification buildNotification(String targetSummary, boolean canceling) {
+    private Notification buildNotification(String toolName, String targetSummary, boolean canceling) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentPendingIntent = PendingIntent.getActivity(
@@ -139,18 +147,19 @@ public class ScanService extends Service {
         PendingIntent stopPendingIntent = PendingIntent.getService(
                 this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        String title = getString(R.string.notif_scan_title, toolName != null ? toolName : "Nmap");
         String contentText;
         if (canceling) {
             contentText = getString(R.string.notif_scan_canceling);
         } else if (targetSummary != null && !targetSummary.trim().isEmpty()) {
             contentText = getString(R.string.notif_scan_running, targetSummary.trim());
         } else {
-            contentText = getString(R.string.notif_scan_title);
+            contentText = title;
         }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_scan)
-                .setContentTitle(getString(R.string.notif_scan_title))
+                .setContentTitle(title)
                 .setContentText(contentText)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

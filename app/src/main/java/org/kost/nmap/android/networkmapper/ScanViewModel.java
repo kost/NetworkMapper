@@ -64,8 +64,9 @@ public class ScanViewModel extends AndroidViewModel {
         return session.isScanActive();
     }
 
-    public void startScan(Context context, List<String> argv, String targetSummary, String displayCmd) {
-        session.startScan(context, argv, targetSummary, displayCmd);
+    public void startScan(Context context, ScanTool tool, String profileName,
+                          List<String> argv, String targetSummary, String displayCmd) {
+        session.startScan(context, tool, profileName, argv, targetSummary, displayCmd);
     }
 
     public void cancelScan() {
@@ -74,6 +75,10 @@ public class ScanViewModel extends AndroidViewModel {
 
     public void clearOutput() {
         session.clearOutput();
+    }
+
+    public void setOutput(String text) {
+        session.setOutput(text);
     }
 
     public void appendOutput(String text) {

@@ -2,14 +2,18 @@ package org.kost.nmap.android.networkmapper;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.os.Build;
 import android.text.TextUtils;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -18,25 +22,92 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Net Utility Class
+ * Network, DNS, and local subnet discovery utilities.
  */
 public class NetUtil {
 
-    static public String getIPs() {
-        StringBuilder interfaces = new StringBuilder();
+    public static String getIPs(Context context) {
+        StringBuilder sb = new StringBuilder();
+        List<String> subnets = detectLocalSubnets(context);
+        for (String subnet : subnets) {
+            sb.append("[Subnet]: ").append(subnet).append("\n");
+        }
         try {
             for (Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces(); en.hasMoreElements(); ) {
                 NetworkInterface intf = en.nextElement();
                 for (Enumeration<InetAddress> enumIpAddr = intf.getInetAddresses(); enumIpAddr.hasMoreElements(); ) {
                     InetAddress inetAddress = enumIpAddr.nextElement();
                     if (!inetAddress.isLoopbackAddress()) {
-                        interfaces.append("[IP]: ").append(inetAddress.getHostAddress()).append("\n");
+                        sb.append("[IP]: ").append(inetAddress.getHostAddress()).append("\n");
                     }
                 }
             }
         } catch (SocketException ignored) {
         }
-        return interfaces.toString();
+        return sb.toString();
+    }
+
+    /**
+     * Detects active local IPv4 CIDR subnets (e.g. 192.168.1.0/24), prioritizing
+     * the active network from ConnectivityManager before enumerating interfaces.
+     */
+    public static List<String> detectLocalSubnets(Context context) {
+        Set<String> subnets = new LinkedHashSet<>();
+
+        if (context != null) {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                LinkProperties lp = active != null ? cm.getLinkProperties(active) : null;
+                if (lp != null) {
+                    for (LinkAddress linkAddr : lp.getLinkAddresses()) {
+                        addIpv4Subnet(subnets, linkAddr.getAddress(), linkAddr.getPrefixLength());
+                    }
+                }
+            }
+        }
+
+        try {
+            for (Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces(); en.hasMoreElements(); ) {
+                NetworkInterface intf = en.nextElement();
+                if (!intf.isUp() || intf.isLoopback()) {
+                    continue;
+                }
+                for (InterfaceAddress ifAddr : intf.getInterfaceAddresses()) {
+                    addIpv4Subnet(subnets, ifAddr.getAddress(), ifAddr.getNetworkPrefixLength());
+                }
+            }
+        } catch (SocketException ignored) {
+        }
+
+        return new ArrayList<>(subnets);
+    }
+
+    static String computeIpv4Cidr(Inet4Address addr, int prefixLength) {
+        if (addr == null || prefixLength < 8 || prefixLength > 30) {
+            return null;
+        }
+        byte[] bytes = addr.getAddress();
+        int ip = ((bytes[0] & 0xFF) << 24)
+                | ((bytes[1] & 0xFF) << 16)
+                | ((bytes[2] & 0xFF) << 8)
+                | (bytes[3] & 0xFF);
+        int mask = 0xFFFFFFFF << (32 - prefixLength);
+        int net = ip & mask;
+        return ((net >>> 24) & 0xFF) + "."
+                + ((net >>> 16) & 0xFF) + "."
+                + ((net >>> 8) & 0xFF) + "."
+                + (net & 0xFF) + "/" + prefixLength;
+    }
+
+    private static void addIpv4Subnet(Set<String> out, InetAddress addr, int prefixLength) {
+        if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress() || addr.isLinkLocalAddress()) {
+            return;
+        }
+        String cidr = computeIpv4Cidr((Inet4Address) addr, prefixLength);
+        if (cidr != null) {
+            out.add(cidr);
+        }
     }
 
     @SafeVarargs
@@ -50,6 +121,22 @@ public class NetUtil {
                         || "--system-dns".equals(arg)
                         || "--dns-servers".equals(arg)
                         || arg.startsWith("--dns-servers=")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @SafeVarargs
+    public static boolean hasExplicitXmlOutputOption(List<String>... argLists) {
+        for (List<String> args : argLists) {
+            if (args == null) {
+                continue;
+            }
+            for (String arg : args) {
+                if ("-oX".equals(arg) || "-oA".equals(arg)
+                        || arg.startsWith("-oX") || arg.startsWith("-oA")) {
                     return true;
                 }
             }

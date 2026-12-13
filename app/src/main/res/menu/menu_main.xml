@@ -1,18 +1,47 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools" tools:context=".MainActivity">
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:context=".MainActivity">
 
-    <item android:id="@+id/action_settings" android:title="@string/action_settings"
-        android:orderInCategory="100" app:showAsAction="never" />
-    <item android:id="@+id/action_clear" android:title="@string/action_clear"
-        android:orderInCategory="101" app:showAsAction="never" />
-    <item android:id="@+id/action_share" android:title="@string/action_share"
-        android:orderInCategory="103" app:showAsAction="never" />
-    <item android:id="@+id/action_copy2clipboard" android:title="@string/action_copy2clipboard"
-        android:orderInCategory="104" app:showAsAction="never" />
-    <item android:id="@+id/action_displayip" android:title="@string/action_displayip"
-        android:orderInCategory="105" app:showAsAction="never" />
-    <item android:id="@+id/action_about" android:title="@string/action_about"
-        android:orderInCategory="106" app:showAsAction="never" />
+    <item
+        android:id="@+id/action_history"
+        android:orderInCategory="100"
+        android:title="@string/action_history"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_export"
+        android:orderInCategory="101"
+        android:title="@string/action_export"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_displayip"
+        android:orderInCategory="102"
+        android:title="@string/action_displayip"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_copy2clipboard"
+        android:orderInCategory="103"
+        android:title="@string/action_copy2clipboard"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_share"
+        android:orderInCategory="104"
+        android:title="@string/action_share"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_clear"
+        android:orderInCategory="105"
+        android:title="@string/action_clear"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_settings"
+        android:orderInCategory="106"
+        android:title="@string/action_settings"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_about"
+        android:orderInCategory="107"
+        android:title="@string/action_about"
+        app:showAsAction="never" />
 
 </menu>

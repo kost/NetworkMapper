@@ -49,9 +49,13 @@ public final class ScanSession {
     private volatile ProcessUtil.RunningProcess runningProcess;
 
     private final Object pendingLock = new Object();
+    private Context appContextRef;
     private List<String> pendingArgv;
     private boolean pendingAsRoot;
+    private ScanTool pendingTool = ScanTool.NMAP;
+    private String pendingProfileName = "";
     private String pendingTargetSummary = "";
+    private String pendingDisplayCmd = "";
 
     private ScanSession() {
     }
@@ -110,11 +114,20 @@ public final class ScanSession {
         }
     }
 
+    public ScanTool getCurrentTool() {
+        synchronized (pendingLock) {
+            return pendingTool;
+        }
+    }
+
     public void initOnce(Context context) {
         if (!initialized.compareAndSet(false, true)) {
             return;
         }
         final Context appContext = context.getApplicationContext();
+        synchronized (pendingLock) {
+            appContextRef = appContext;
+        }
         final String nmapBin = NmapBinUtil.determineNmapBinLocation(appContext);
         Log.i(TAG, "nmapbin: " + nmapBin);
 
@@ -177,11 +190,17 @@ public final class ScanSession {
         output.postValue(snapshot);
     }
 
-    public void clearOutput() {
+    public void setOutput(String text) {
+        String safe = text != null ? text : "";
         synchronized (outputLock) {
             outputBuffer.setLength(0);
+            outputBuffer.append(safe);
         }
-        output.postValue("");
+        output.postValue(safe);
+    }
+
+    public void clearOutput() {
+        setOutput("");
     }
 
     public String getOutputText() {
@@ -190,18 +209,24 @@ public final class ScanSession {
         }
     }
 
-    public void startScan(Context context, List<String> argv, String targetSummary, String displayCmd) {
+    public void startScan(Context context, ScanTool tool, String profileName,
+                          List<String> argv, String targetSummary, String displayCmd) {
+        final Context appContext = context.getApplicationContext();
         synchronized (pendingLock) {
             if (scanActive) {
                 return;
             }
             scanActive = true;
+            appContextRef = appContext;
             pendingArgv = new ArrayList<>(argv);
             pendingAsRoot = rootAvailable;
+            pendingTool = tool != null ? tool : ScanTool.NMAP;
+            pendingProfileName = profileName != null ? profileName : "";
             pendingTargetSummary = targetSummary != null ? targetSummary : "";
+            pendingDisplayCmd = displayCmd != null ? displayCmd : "";
         }
 
-        Log.i(TAG, "Executing (root=" + rootAvailable + "): " + displayCmd);
+        Log.i(TAG, "Executing " + pendingTool.getDisplayName() + " (root=" + rootAvailable + "): " + displayCmd);
         appendOutput(context.getString(R.string.info_executing) + displayCmd + "\n");
         scanning.postValue(true);
         canceling.postValue(false);
@@ -210,6 +235,7 @@ public final class ScanSession {
         Intent serviceIntent = new Intent(context, ScanService.class);
         serviceIntent.setAction(ScanService.ACTION_START);
         serviceIntent.putExtra(ScanService.EXTRA_TARGET_SUMMARY, targetSummary);
+        serviceIntent.putExtra(ScanService.EXTRA_TOOL_NAME, pendingTool.getDisplayName());
         try {
             ContextCompat.startForegroundService(context, serviceIntent);
         } catch (IllegalStateException e) {
@@ -219,11 +245,21 @@ public final class ScanSession {
     }
 
     public void executePendingScan(Runnable onFinished) {
+        final Context appContext;
         final List<String> argv;
         final boolean asRoot;
+        final ScanTool tool;
+        final String profileName;
+        final String targetSummary;
+        final String displayCmd;
         synchronized (pendingLock) {
+            appContext = appContextRef;
             argv = pendingArgv;
             asRoot = pendingAsRoot;
+            tool = pendingTool;
+            profileName = pendingProfileName;
+            targetSummary = pendingTargetSummary;
+            displayCmd = pendingDisplayCmd;
             pendingArgv = null;
         }
 
@@ -233,6 +269,8 @@ public final class ScanSession {
         }
 
         scanExecutor.execute(() -> {
+            long startMs = System.currentTimeMillis();
+            StringBuilder runOutput = new StringBuilder();
             ProcessUtil.RunningProcess proc = null;
             boolean wasCancelled = false;
             try {
@@ -251,6 +289,7 @@ public final class ScanSession {
                         }
                         String outLine = line + "\n";
                         Log.i(TAG, "Stdout: " + outLine);
+                        runOutput.append(outLine);
                         appendOutput(outLine);
                     }
                 }
@@ -264,6 +303,7 @@ public final class ScanSession {
                 if (!wasCancelled) {
                     String errLine = "Error running scan: " + e.getMessage() + "\n";
                     Log.e(TAG, errLine, e);
+                    runOutput.append(errLine);
                     appendOutput(errLine);
                 }
             } catch (InterruptedException e) {
@@ -274,6 +314,18 @@ public final class ScanSession {
                     proc.cancel();
                 }
                 runningProcess = null;
+                long durationMs = Math.max(0L, System.currentTimeMillis() - startMs);
+                if (appContext != null) {
+                    ScanHistoryStore.add(
+                            appContext,
+                            tool,
+                            profileName,
+                            targetSummary,
+                            displayCmd,
+                            runOutput.toString(),
+                            durationMs,
+                            wasCancelled);
+                }
                 finishScanState(wasCancelled, onFinished);
             }
         });

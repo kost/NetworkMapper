@@ -3,30 +3,60 @@
 
     <string name="app_name">NetworkMapper</string>
 
+    <string name="action_history">Scan History</string>
+    <string name="action_export">Export Output…</string>
     <string name="action_settings">Settings</string>
     <string name="action_about">About</string>
-    <string name="action_displayip">Display IP</string>
+    <string name="action_displayip">Display IP &amp; Subnets</string>
     <string name="action_clear">Clear Screen</string>
     <string name="action_share">Share</string>
     <string name="action_copy2clipboard">Copy to Clipboard</string>
     <string name="share_to">Share to</string>
 
+    <string name="tool_nmap">Nmap</string>
+    <string name="tool_nping">Nping</string>
+    <string name="tool_ncat">Ncat</string>
+    <string name="btn_lan">LAN</string>
+
     <string name="label_profile">Profile</string>
-    <string name="hint_targets">Target host, IP, CIDR, or flags</string>
+    <string name="hint_targets_nmap">Target host, IP, CIDR, or flags</string>
+    <string name="hint_targets_nping">Target host or IP (e.g. example.com)</string>
+    <string name="hint_targets_ncat">Host and port (e.g. example.com 443)</string>
     <string name="scanbtn">Scan</string>
+    <string name="runbtn">Run</string>
     <string name="scanbutton_stop">Stop</string>
     <string name="scanbutton_stopping">Stopping…</string>
 
     <string name="info_gotroot">Root access gained.\n</string>
     <string name="info_noroot">No root access. Using non-root scan profiles.\n</string>
 
-    <string name="info_binary_notok">"Nmap binary not found or not executable: "</string>
+    <string name="info_binary_notok">"Binary not found or not executable: "</string>
     <string name="info_extracting_data">Preparing bundled Nmap data files…\n</string>
     <string name="info_data_ready">Nmap data files ready.\n</string>
     <string name="info_data_error">"Error extracting Nmap data files: "</string>
     <string name="info_root_required_profile">Note: Selected profile requires root access.\n</string>
 
     <string name="info_executing">"Executing: "</string>
+
+    <string name="lan_picker_title">Select local subnet</string>
+    <string name="toast_lan_filled">Target set to %1$s</string>
+    <string name="toast_lan_not_found">No local IPv4 subnet detected</string>
+
+    <string name="history_title">Scan History</string>
+    <string name="history_empty">No scans recorded yet.</string>
+    <string name="history_clear_all">Clear All</string>
+    <string name="history_action_view">Load Output</string>
+    <string name="history_action_rerun">Re-run</string>
+    <string name="history_action_delete">Delete</string>
+    <string name="history_status_canceled">canceled</string>
+
+    <string name="export_title">Export Scan Output</string>
+    <string name="export_text_option">Current terminal output (.txt)</string>
+    <string name="export_xml_option">Last Nmap scan XML (.xml)</string>
+    <string name="toast_export_empty">Nothing to export yet</string>
+    <string name="toast_export_no_xml">Run an Nmap scan first to generate XML output</string>
+    <string name="toast_export_ok">Exported successfully</string>
+    <string name="toast_export_error">Export failed: %1$s</string>
 
     <string name="aboutdlg_title">About NetworkMapper</string>
     <string name="aboutdlg_text">NetworkMapper\nCopyright © 2015–2026 Vlatko Kosturjak\nhttps://github.com/kost/NetworkMapper/</string>
@@ -40,9 +70,9 @@
 
     <string name="notif_channel_scan_name">Active Nmap Scans</string>
     <string name="notif_channel_scan_desc">Shows progress and a Stop action while an Nmap scan is running</string>
-    <string name="notif_scan_title">Nmap scan running</string>
-    <string name="notif_scan_running">Scanning: %1$s</string>
-    <string name="notif_scan_canceling">Canceling scan…</string>
+    <string name="notif_scan_title">%1$s running</string>
+    <string name="notif_scan_running">Target: %1$s</string>
+    <string name="notif_scan_canceling">Canceling…</string>
     <string name="notif_action_stop">Stop</string>
 
 </resources>

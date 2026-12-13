@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -23,6 +24,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -34,36 +37,58 @@ import androidx.preference.PreferenceManager;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_POST_NOTIFICATIONS = 101;
     private static final int AUTO_SCROLL_THRESHOLD_PX = 64;
+    private static final String STATE_TOOL = "selectedTool";
     private static final String STATE_PROFILE_INDEX = "selectedProfileIndex";
     private static final String STATE_NOTIF_REQUESTED = "notifPermRequested";
 
     private TextView outputView;
     private TextView commandPreview;
+    private TextInputLayout targetInputLayout;
     private TextInputEditText editText;
     private ScrollView scrollView;
+    private MaterialButtonToggleGroup toolToggleGroup;
+    private MaterialButton lanButton;
     private MaterialAutoCompleteTextView profileDropdown;
     private MaterialButton scanButton;
     private LinearProgressIndicator progressBar;
 
     private SharedPreferences sharedPrefs;
     private ScanViewModel viewModel;
+    private ScanTool selectedTool = ScanTool.NMAP;
     private int selectedProfileIndex = 0;
     private boolean notificationPermissionRequested;
     private boolean autoScroll = true;
+
+    private final ActivityResultLauncher<String> exportTextLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
+                    this::writeTextExport);
+
+    private final ActivityResultLauncher<String> exportXmlLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/xml"),
+                    this::writeXmlExport);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,17 +121,18 @@ public class MainActivity extends AppCompatActivity {
 
         outputView = findViewById(R.id.outputView);
         commandPreview = findViewById(R.id.commandPreview);
+        targetInputLayout = findViewById(R.id.targetInputLayout);
         editText = findViewById(R.id.editText);
         scrollView = findViewById(R.id.scrollView);
+        toolToggleGroup = findViewById(R.id.toolToggleGroup);
+        lanButton = findViewById(R.id.lanButton);
         profileDropdown = findViewById(R.id.profileDropdown);
         scanButton = findViewById(R.id.scanButton);
         progressBar = findViewById(R.id.progressBar);
 
         if (savedInstanceState != null) {
-            selectedProfileIndex = savedInstanceState.getInt(STATE_PROFILE_INDEX, 0);
-            if (selectedProfileIndex < 0 || selectedProfileIndex >= ScanProfile.ALL.size()) {
-                selectedProfileIndex = 0;
-            }
+            selectedTool = ScanTool.fromName(savedInstanceState.getString(STATE_TOOL, ScanTool.NMAP.name()));
+            selectedProfileIndex = clampProfileIndex(selectedTool, savedInstanceState.getInt(STATE_PROFILE_INDEX, 0));
             notificationPermissionRequested = savedInstanceState.getBoolean(STATE_NOTIF_REQUESTED, false);
         }
 
@@ -115,8 +141,10 @@ public class MainActivity extends AppCompatActivity {
         setupInputs();
         setupAutoScroll();
         observeViewModel();
+        syncToolSelectionUi();
         refreshProfileDropdown(viewModel.isRootAvailable());
         updateCommandPreview();
+        updateControls();
     }
 
     @Override
@@ -127,16 +155,65 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        outState.putString(STATE_TOOL, selectedTool.name());
         outState.putInt(STATE_PROFILE_INDEX, selectedProfileIndex);
         outState.putBoolean(STATE_NOTIF_REQUESTED, notificationPermissionRequested);
         super.onSaveInstanceState(outState);
     }
 
+    private int clampProfileIndex(ScanTool tool, int index) {
+        int size = ScanProfile.forTool(tool).size();
+        return (index >= 0 && index < size) ? index : 0;
+    }
+
+    private void syncToolSelectionUi() {
+        int buttonId;
+        switch (selectedTool) {
+            case NPING:
+                buttonId = R.id.btnToolNping;
+                break;
+            case NCAT:
+                buttonId = R.id.btnToolNcat;
+                break;
+            case NMAP:
+            default:
+                buttonId = R.id.btnToolNmap;
+                break;
+        }
+        if (toolToggleGroup.getCheckedButtonId() != buttonId) {
+            toolToggleGroup.check(buttonId);
+        }
+        targetInputLayout.setHint(getString(selectedTool.getTargetHintRes()));
+    }
+
     private void setupInputs() {
+        toolToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                return;
+            }
+            ScanTool nextTool;
+            if (checkedId == R.id.btnToolNping) {
+                nextTool = ScanTool.NPING;
+            } else if (checkedId == R.id.btnToolNcat) {
+                nextTool = ScanTool.NCAT;
+            } else {
+                nextTool = ScanTool.NMAP;
+            }
+            if (nextTool != selectedTool) {
+                selectedTool = nextTool;
+                selectedProfileIndex = 0;
+                targetInputLayout.setHint(getString(selectedTool.getTargetHintRes()));
+                refreshProfileDropdown(viewModel.isRootAvailable());
+                updateCommandPreview();
+                updateControls();
+            }
+        });
+
+        lanButton.setOnClickListener(v -> fillLocalSubnet());
         scanButton.setOnClickListener(this::onScanButtonClick);
 
         profileDropdown.setOnItemClickListener((parent, view, position, id) -> {
-            selectedProfileIndex = position;
+            selectedProfileIndex = clampProfileIndex(selectedTool, position);
             updateCommandPreview();
         });
 
@@ -170,6 +247,32 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void fillLocalSubnet() {
+        List<String> subnets = NetUtil.detectLocalSubnets(this);
+        if (subnets.isEmpty()) {
+            Toast.makeText(this, getString(R.string.toast_lan_not_found), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (subnets.size() == 1) {
+            applySubnetTarget(subnets.get(0));
+            return;
+        }
+        String[] items = subnets.toArray(new String[0]);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.lan_picker_title)
+                .setItems(items, (dialog, which) -> applySubnetTarget(items[which]))
+                .show();
+    }
+
+    private void applySubnetTarget(String cidr) {
+        editText.setText(cidr);
+        Editable text = editText.getText();
+        if (text != null) {
+            editText.setSelection(text.length());
+        }
+        Toast.makeText(this, getString(R.string.toast_lan_filled, cidr), Toast.LENGTH_SHORT).show();
+    }
+
     private void setupAutoScroll() {
         scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
             View child = scrollView.getChildAt(0);
@@ -181,8 +284,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshProfileDropdown(boolean hasRoot) {
-        List<String> labels = new ArrayList<>(ScanProfile.ALL.size());
-        for (ScanProfile profile : ScanProfile.ALL) {
+        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        selectedProfileIndex = clampProfileIndex(selectedTool, selectedProfileIndex);
+        List<String> labels = new ArrayList<>(profiles.size());
+        for (ScanProfile profile : profiles) {
             labels.add(profile.getDisplayLabel(hasRoot));
         }
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
@@ -250,7 +355,8 @@ public class MainActivity extends AppCompatActivity {
             applyButtonColors(com.google.android.material.R.attr.colorError,
                     com.google.android.material.R.attr.colorOnError);
         } else {
-            scanButton.setText(getString(R.string.scanbtn));
+            int idleLabel = selectedTool == ScanTool.NMAP ? R.string.scanbtn : R.string.runbtn;
+            scanButton.setText(getString(idleLabel));
             scanButton.setEnabled(dataReady);
             applyButtonColors(androidx.appcompat.R.attr.colorPrimary,
                     com.google.android.material.R.attr.colorOnPrimary);
@@ -266,15 +372,19 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateCommandPreview() {
         boolean hasRoot = viewModel != null && viewModel.isRootAvailable();
-        ScanProfile profile = ScanProfile.ALL.get(selectedProfileIndex);
-        String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        ScanProfile profile = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
         Editable editable = editText.getText();
         String targetInput = editable != null ? editable.toString() : "";
 
         List<String> previewArgs = new ArrayList<>();
-        previewArgs.add(hasRoot ? "su -c nmap" : "nmap");
-        previewArgs.addAll(ProcessUtil.splitArgs(defaultopts));
-        previewArgs.addAll(ProcessUtil.splitArgs(profile.getArgs(hasRoot)));
+        previewArgs.add((hasRoot ? "su -c " : "") + selectedTool.getCliName());
+        if (selectedTool == ScanTool.NMAP) {
+            String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+            previewArgs.addAll(ProcessUtil.splitArgs(defaultopts));
+        }
+        String profilePreviewArgs = profile.getArgs(hasRoot).replace(ScanProfile.CA_BUNDLE_TOKEN, "ca-bundle.crt");
+        previewArgs.addAll(ProcessUtil.splitArgs(profilePreviewArgs));
         previewArgs.addAll(ProcessUtil.splitArgs(targetInput));
         commandPreview.setText(ProcessUtil.formatCommandForDisplay(previewArgs));
     }
@@ -310,9 +420,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        String nmapbin = NmapBinUtil.determineNmapBinLocation(this);
-        if (!new File(nmapbin).canExecute()) {
-            viewModel.appendOutput(getString(R.string.info_binary_notok) + nmapbin + "\n");
+        String binPath = selectedTool.getBinaryPath(this);
+        if (!new File(binPath).canExecute()) {
+            viewModel.appendOutput(getString(R.string.info_binary_notok) + binPath + "\n");
             return;
         }
 
@@ -322,35 +432,189 @@ public class MainActivity extends AppCompatActivity {
 
         File dataDir = NmapBinUtil.getDataDir(this);
         boolean hasRoot = viewModel.isRootAvailable();
-        ScanProfile profile = ScanProfile.ALL.get(selectedProfileIndex);
+        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        ScanProfile profile = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
         if (profile.isRootOnly() && !hasRoot) {
             viewModel.appendOutput(getString(R.string.info_root_required_profile));
         }
 
-        String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
-        boolean autoDns = sharedPrefs.getBoolean("pref_auto_dns", true);
         Editable editable = editText.getText();
         String targetInput = editable != null ? editable.toString() : "";
-
-        List<String> defaultArgList = ProcessUtil.splitArgs(defaultopts);
-        List<String> profileArgList = ProcessUtil.splitArgs(profile.getArgs(hasRoot));
+        List<String> profileArgList = ProcessUtil.splitArgs(profile.getResolvedArgs(hasRoot, dataDir));
         List<String> userArgList = ProcessUtil.splitArgs(targetInput);
 
         List<String> argv = new ArrayList<>();
-        argv.add(nmapbin);
-        argv.add("--datadir");
-        argv.add(dataDir.getAbsolutePath());
+        argv.add(binPath);
 
-        if (autoDns && !NetUtil.hasExplicitDnsOption(defaultArgList, profileArgList, userArgList)) {
-            argv.addAll(NetUtil.buildDnsArgs(this));
+        if (selectedTool == ScanTool.NMAP) {
+            String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+            boolean autoDns = sharedPrefs.getBoolean("pref_auto_dns", true);
+            List<String> defaultArgList = ProcessUtil.splitArgs(defaultopts);
+
+            argv.add("--datadir");
+            argv.add(dataDir.getAbsolutePath());
+
+            if (autoDns && !NetUtil.hasExplicitDnsOption(defaultArgList, profileArgList, userArgList)) {
+                argv.addAll(NetUtil.buildDnsArgs(this));
+            }
+
+            if (!NetUtil.hasExplicitXmlOutputOption(defaultArgList, profileArgList, userArgList)) {
+                File xmlOut = ScanHistoryStore.getLastXmlFile(this);
+                argv.add("-oX");
+                argv.add(xmlOut.getAbsolutePath());
+            }
+
+            argv.addAll(defaultArgList);
         }
 
-        argv.addAll(defaultArgList);
         argv.addAll(profileArgList);
         argv.addAll(userArgList);
 
         String displayCmd = ProcessUtil.formatCommandForDisplay(argv);
-        viewModel.startScan(this, argv, targetInput.trim(), displayCmd);
+        viewModel.startScan(this, selectedTool, profile.getName(), argv, targetInput.trim(), displayCmd);
+    }
+
+    private void showHistoryDialog() {
+        List<ScanHistoryStore.Entry> entries = ScanHistoryStore.loadAll(this);
+        if (entries.isEmpty()) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.history_title)
+                    .setMessage(R.string.history_empty)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
+
+        SimpleDateFormat fmt = new SimpleDateFormat("MMM d, HH:mm", Locale.getDefault());
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            ScanHistoryStore.Entry e = entries.get(i);
+            String target = e.target.isEmpty() ? "(no target)" : e.target;
+            String dur = String.format(Locale.US, "%.1fs", e.durationMs / 1000.0);
+            String status = e.cancelled ? " • " + getString(R.string.history_status_canceled) : "";
+            labels[i] = "[" + e.tool.getDisplayName() + "] " + target + "\n"
+                    + fmt.format(new Date(e.timestampMs)) + "  (" + dur + status + ")";
+        }
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.history_title)
+                .setItems(labels, (dialog, which) -> showHistoryEntryActions(entries.get(which)))
+                .setNeutralButton(R.string.history_clear_all, (dialog, which) -> {
+                    ScanHistoryStore.clearAll(this);
+                    Toast.makeText(this, R.string.history_empty, Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showHistoryEntryActions(ScanHistoryStore.Entry entry) {
+        String title = "[" + entry.tool.getDisplayName() + "] "
+                + (entry.target.isEmpty() ? entry.profileName : entry.target);
+        String[] actions = new String[]{
+                getString(R.string.history_action_view),
+                getString(R.string.history_action_rerun),
+                getString(R.string.history_action_delete)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        autoScroll = false;
+                        String header = getString(R.string.info_executing) + entry.command + "\n";
+                        viewModel.setOutput(header + entry.output);
+                    } else if (which == 1) {
+                        restoreEntryInputs(entry);
+                        if (!viewModel.isScanActive()) {
+                            onScanButtonClick(scanButton);
+                        }
+                    } else if (which == 2) {
+                        ScanHistoryStore.deleteById(this, entry.id);
+                    }
+                })
+                .show();
+    }
+
+    private void restoreEntryInputs(ScanHistoryStore.Entry entry) {
+        selectedTool = entry.tool;
+        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        selectedProfileIndex = 0;
+        for (int i = 0; i < profiles.size(); i++) {
+            if (profiles.get(i).getName().equals(entry.profileName)) {
+                selectedProfileIndex = i;
+                break;
+            }
+        }
+        syncToolSelectionUi();
+        refreshProfileDropdown(viewModel.isRootAvailable());
+        editText.setText(entry.target);
+        updateCommandPreview();
+        updateControls();
+    }
+
+    private void showExportDialog() {
+        String[] options = new String[]{
+                getString(R.string.export_text_option),
+                getString(R.string.export_xml_option)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.export_title)
+                .setItems(options, (dialog, which) -> {
+                    String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+                    if (which == 0) {
+                        CharSequence current = outputView.getText();
+                        if (current == null || current.length() == 0) {
+                            Toast.makeText(this, R.string.toast_export_empty, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        exportTextLauncher.launch("networkmapper-" + stamp + ".txt");
+                    } else {
+                        File xmlFile = ScanHistoryStore.getLastXmlFile(this);
+                        if (!xmlFile.isFile() || xmlFile.length() == 0) {
+                            Toast.makeText(this, R.string.toast_export_no_xml, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        exportXmlLauncher.launch("nmap-scan-" + stamp + ".xml");
+                    }
+                })
+                .show();
+    }
+
+    private void writeTextExport(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new IOException("Unable to open destination");
+            }
+            out.write(outputView.getText().toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            Toast.makeText(this, R.string.toast_export_ok, Toast.LENGTH_SHORT).show();
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.toast_export_error, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeXmlExport(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        File xmlFile = ScanHistoryStore.getLastXmlFile(this);
+        try (FileInputStream in = new FileInputStream(xmlFile);
+             OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new IOException("Unable to open destination");
+            }
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            Toast.makeText(this, R.string.toast_export_ok, Toast.LENGTH_SHORT).show();
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.toast_export_error, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -363,13 +627,18 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
 
-        if (id == R.id.action_settings) {
+        if (id == R.id.action_history) {
+            showHistoryDialog();
+        } else if (id == R.id.action_export) {
+            showExportDialog();
+        } else if (id == R.id.action_settings) {
             startActivity(new Intent(getApplicationContext(), SettingsActivity.class));
         } else if (id == R.id.action_clear) {
             viewModel.clearOutput();
             autoScroll = true;
         } else if (id == R.id.action_share) {
-            Intent sendIntent = new Intent(Intent.ACTION_SEND);
+            Intent sendIntent = new Intent();
+            sendIntent.setAction(Intent.ACTION_SEND);
             sendIntent.putExtra(Intent.EXTRA_TEXT, outputView.getText());
             sendIntent.setType("text/plain");
             startActivity(Intent.createChooser(sendIntent, getText(R.string.share_to)));
@@ -382,7 +651,7 @@ public class MainActivity extends AppCompatActivity {
             }
         } else if (id == R.id.action_displayip) {
             autoScroll = true;
-            viewModel.appendOutput(NetUtil.getIPs());
+            viewModel.appendOutput(NetUtil.getIPs(this));
         } else if (id == R.id.action_about) {
             String aboutText = getString(R.string.aboutdlg_text) +
                     "\nBundled Nmap: " + NmapAssetUtil.getBundledNmapVersion(this);
