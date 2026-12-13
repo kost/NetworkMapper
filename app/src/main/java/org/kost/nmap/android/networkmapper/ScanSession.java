@@ -1,0 +1,306 @@
+package org.kost.nmap.android.networkmapper;
+
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+import androidx.core.content.ContextCompat;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Process-wide state holder for Nmap startup (root check & asset extraction)
+ * and active scan execution. Survives Activity recreation and bridges
+ * ScanService (foreground execution) with ScanViewModel / MainActivity.
+ */
+public final class ScanSession {
+    private static final String TAG = "NetworkMapper";
+    private static final int MAX_OUTPUT_CHARS = 2 * 1024 * 1024;
+    private static final ScanSession INSTANCE = new ScanSession();
+
+    private final ExecutorService initExecutor = Executors.newCachedThreadPool();
+    private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean initialized = new AtomicBoolean(false);
+    private final Object outputLock = new Object();
+    private final StringBuilder outputBuffer = new StringBuilder();
+
+    private final MutableLiveData<String> output = new MutableLiveData<>("");
+    private final MutableLiveData<Boolean> scanning = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> canceling = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> dataReady = new MutableLiveData<>(false);
+    private final MutableLiveData<int[]> extractProgress = new MutableLiveData<>(null);
+    private final MutableLiveData<Boolean> hasRoot = new MutableLiveData<>(false);
+    private final MutableLiveData<Integer> eventMessageRes = new MutableLiveData<>(null);
+
+    private volatile boolean rootAvailable = false;
+    private volatile boolean assetsReady = false;
+    private volatile boolean scanActive = false;
+    private volatile ProcessUtil.RunningProcess runningProcess;
+
+    private final Object pendingLock = new Object();
+    private List<String> pendingArgv;
+    private boolean pendingAsRoot;
+    private String pendingTargetSummary = "";
+
+    private ScanSession() {
+    }
+
+    public static ScanSession getInstance() {
+        return INSTANCE;
+    }
+
+    public LiveData<String> getOutput() {
+        return output;
+    }
+
+    public LiveData<Boolean> isScanning() {
+        return scanning;
+    }
+
+    public LiveData<Boolean> isCanceling() {
+        return canceling;
+    }
+
+    public LiveData<Boolean> isDataReady() {
+        return dataReady;
+    }
+
+    public LiveData<int[]> getExtractProgress() {
+        return extractProgress;
+    }
+
+    public LiveData<Boolean> hasRoot() {
+        return hasRoot;
+    }
+
+    public LiveData<Integer> getEventMessageRes() {
+        return eventMessageRes;
+    }
+
+    public void consumeEvent() {
+        eventMessageRes.setValue(null);
+    }
+
+    public boolean isRootAvailable() {
+        return rootAvailable;
+    }
+
+    public boolean isAssetsReady() {
+        return assetsReady;
+    }
+
+    public boolean isScanActive() {
+        return scanActive;
+    }
+
+    public String getCurrentTargetSummary() {
+        synchronized (pendingLock) {
+            return pendingTargetSummary;
+        }
+    }
+
+    public void initOnce(Context context) {
+        if (!initialized.compareAndSet(false, true)) {
+            return;
+        }
+        final Context appContext = context.getApplicationContext();
+        final String nmapBin = NmapBinUtil.determineNmapBinLocation(appContext);
+        Log.i(TAG, "nmapbin: " + nmapBin);
+
+        initExecutor.execute(() -> {
+            boolean gotRoot = ProcessUtil.canRunRootCommands();
+            rootAvailable = gotRoot;
+            hasRoot.postValue(gotRoot);
+            Log.i(TAG, "Root access: " + gotRoot);
+            appendOutput(appContext.getString(gotRoot ? R.string.info_gotroot : R.string.info_noroot));
+        });
+
+        if (NmapAssetUtil.isDataUpToDate(appContext)) {
+            assetsReady = true;
+            dataReady.postValue(true);
+            checkBinaryWarning(appContext, nmapBin);
+            return;
+        }
+
+        assetsReady = false;
+        dataReady.postValue(false);
+        extractProgress.postValue(new int[]{0, 0});
+        appendOutput(appContext.getString(R.string.info_extracting_data));
+
+        initExecutor.execute(() -> {
+            try {
+                NmapAssetUtil.ensureDataExtracted(appContext, (extracted, total) ->
+                        extractProgress.postValue(new int[]{extracted, total}));
+                assetsReady = true;
+                dataReady.postValue(true);
+                extractProgress.postValue(null);
+                appendOutput(appContext.getString(R.string.info_data_ready));
+                checkBinaryWarning(appContext, nmapBin);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to extract bundled Nmap data files", e);
+                extractProgress.postValue(null);
+                appendOutput(appContext.getString(R.string.info_data_error) + e.getMessage() + "\n");
+            }
+        });
+    }
+
+    private void checkBinaryWarning(Context appContext, String nmapBin) {
+        if (!new File(nmapBin).canExecute()) {
+            appendOutput(appContext.getString(R.string.info_binary_notok) + nmapBin + "\n");
+        }
+    }
+
+    public void appendOutput(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        String snapshot;
+        synchronized (outputLock) {
+            outputBuffer.append(text);
+            if (outputBuffer.length() > MAX_OUTPUT_CHARS) {
+                int excess = outputBuffer.length() - MAX_OUTPUT_CHARS;
+                outputBuffer.delete(0, excess);
+            }
+            snapshot = outputBuffer.toString();
+        }
+        output.postValue(snapshot);
+    }
+
+    public void clearOutput() {
+        synchronized (outputLock) {
+            outputBuffer.setLength(0);
+        }
+        output.postValue("");
+    }
+
+    public String getOutputText() {
+        synchronized (outputLock) {
+            return outputBuffer.toString();
+        }
+    }
+
+    public void startScan(Context context, List<String> argv, String targetSummary, String displayCmd) {
+        synchronized (pendingLock) {
+            if (scanActive) {
+                return;
+            }
+            scanActive = true;
+            pendingArgv = new ArrayList<>(argv);
+            pendingAsRoot = rootAvailable;
+            pendingTargetSummary = targetSummary != null ? targetSummary : "";
+        }
+
+        Log.i(TAG, "Executing (root=" + rootAvailable + "): " + displayCmd);
+        appendOutput(context.getString(R.string.info_executing) + displayCmd + "\n");
+        scanning.postValue(true);
+        canceling.postValue(false);
+        eventMessageRes.postValue(R.string.toast_scan_started);
+
+        Intent serviceIntent = new Intent(context, ScanService.class);
+        serviceIntent.setAction(ScanService.ACTION_START);
+        serviceIntent.putExtra(ScanService.EXTRA_TARGET_SUMMARY, targetSummary);
+        try {
+            ContextCompat.startForegroundService(context, serviceIntent);
+        } catch (IllegalStateException e) {
+            Log.w(TAG, "Unable to start foreground ScanService; running in-process fallback", e);
+            executePendingScan(null);
+        }
+    }
+
+    public void executePendingScan(Runnable onFinished) {
+        final List<String> argv;
+        final boolean asRoot;
+        synchronized (pendingLock) {
+            argv = pendingArgv;
+            asRoot = pendingAsRoot;
+            pendingArgv = null;
+        }
+
+        if (argv == null || argv.isEmpty()) {
+            finishScanState(false, onFinished);
+            return;
+        }
+
+        scanExecutor.execute(() -> {
+            ProcessUtil.RunningProcess proc = null;
+            boolean wasCancelled = false;
+            try {
+                proc = ProcessUtil.RunningProcess.start(argv, asRoot);
+                runningProcess = proc;
+
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(proc.getProcess().getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (proc.isCancelled()) {
+                            break;
+                        }
+                        if (proc.consumeSentinelLine(line)) {
+                            continue;
+                        }
+                        String outLine = line + "\n";
+                        Log.i(TAG, "Stdout: " + outLine);
+                        appendOutput(outLine);
+                    }
+                }
+
+                if (!proc.isCancelled()) {
+                    proc.getProcess().waitFor();
+                }
+                wasCancelled = proc.isCancelled();
+            } catch (IOException e) {
+                wasCancelled = proc != null && proc.isCancelled();
+                if (!wasCancelled) {
+                    String errLine = "Error running scan: " + e.getMessage() + "\n";
+                    Log.e(TAG, errLine, e);
+                    appendOutput(errLine);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                wasCancelled = true;
+            } finally {
+                if (proc != null && proc.isCancelled()) {
+                    proc.cancel();
+                }
+                runningProcess = null;
+                finishScanState(wasCancelled, onFinished);
+            }
+        });
+    }
+
+    private void finishScanState(boolean wasCancelled, Runnable onFinished) {
+        synchronized (pendingLock) {
+            scanActive = false;
+            pendingArgv = null;
+        }
+        scanning.postValue(false);
+        canceling.postValue(false);
+        eventMessageRes.postValue(wasCancelled ? R.string.toast_scan_canceled : R.string.toast_scan_finished);
+        if (onFinished != null) {
+            onFinished.run();
+        }
+    }
+
+    public void cancelScan() {
+        if (!scanActive) {
+            return;
+        }
+        Log.i(TAG, "Started Canceling scan!");
+        canceling.postValue(true);
+        final ProcessUtil.RunningProcess proc = runningProcess;
+        if (proc != null) {
+            initExecutor.execute(proc::cancel);
+        }
+    }
+}

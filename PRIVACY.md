@@ -24,6 +24,8 @@ NetworkMapper requests only the minimal Android permissions needed to function:
 
 - **`INTERNET`**: Required to execute Nmap network scans against user-specified targets.
 - **`ACCESS_NETWORK_STATE`**: Used locally on your device to read the active network's DNS server configuration for Nmap when *Auto-detect DNS servers* is enabled.
+- **`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC`**: Used to keep a user-initiated scan running reliably if you switch apps or lock your screen.
+- **`POST_NOTIFICATIONS`** *(optional, Android 13+)*: Used only to display an ongoing notification with a **Stop** button while a scan is running.
 - **`WAKE_LOCK`**: Used while an active scan is running to prevent the CPU from sleeping mid-scan.
 
 No location, contacts, camera, microphone, or external storage permissions are requested.
