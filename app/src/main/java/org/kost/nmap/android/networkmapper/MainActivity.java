@@ -30,16 +30,19 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.PreferenceManager;
 
 import java.io.BufferedReader;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "NetworkMapper";
+    private static final long SCAN_WAKELOCK_TIMEOUT_MS = 60L * 60L * 1000L; // 1 hour max
 
     private ProgressDialog extractProgressDialog;
     private ProgressDialog cancelDialog;
@@ -53,15 +56,15 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences sharedPrefs;
 
     private String nmapbin;
-    private String shellToRun;
+    private volatile boolean useRoot;
 
     private boolean startedScan;
     private volatile boolean dataReady;
     private ExecuteTask executeTask;
-    private final ExecutorService assetExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService backgroundExecutor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    Process scanProcess;
+    private volatile ProcessUtil.RunningProcess runningProcess;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,16 +105,16 @@ public class MainActivity extends AppCompatActivity {
         scanButton = findViewById(R.id.scanButton);
 
         nmapbin = NmapBinUtil.determineNmapBinLocation(this);
-        shellToRun = "sh";
-        Log.i(TAG, "shell: " + shellToRun + " nmapbin: " + nmapbin);
+        useRoot = false;
+        Log.i(TAG, "nmapbin: " + nmapbin);
 
         if (savedInstanceState != null) {
             Log.i(TAG, "RestoreState()");
             outputView.setText(savedInstanceState.getString("outputView"));
-            shellToRun = savedInstanceState.getString("shellToRun", "sh");
+            useRoot = savedInstanceState.getBoolean("useRoot", false);
         } else {
             outputView.setText("");
-            displaySuInfo();
+            checkRootAsync();
         }
 
         prepareBundledData();
@@ -125,8 +128,23 @@ public class MainActivity extends AppCompatActivity {
         if (cancelDialog != null && cancelDialog.isShowing()) {
             cancelDialog.dismiss();
         }
-        assetExecutor.shutdown();
+        backgroundExecutor.shutdown();
         super.onDestroy();
+    }
+
+    private void checkRootAsync() {
+        backgroundExecutor.execute(() -> {
+            final boolean gotRoot = ProcessUtil.canRunRootCommands();
+            useRoot = gotRoot;
+            Log.i(TAG, "Root access: " + gotRoot);
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                outputView.append(getString(gotRoot ? R.string.info_gotroot : R.string.info_noroot));
+                scrollToBottom();
+            });
+        });
     }
 
     private void prepareBundledData() {
@@ -144,7 +162,7 @@ public class MainActivity extends AppCompatActivity {
         extractProgressDialog.show();
 
         final Context appContext = getApplicationContext();
-        assetExecutor.execute(() -> {
+        backgroundExecutor.execute(() -> {
             try {
                 NmapAssetUtil.ensureDataExtracted(appContext, (extracted, total) ->
                         mainHandler.post(() -> {
@@ -186,15 +204,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void displaySuInfo() {
-        if (ProcessUtil.canRunRootCommands()) {
-            outputView.append(getString(R.string.info_gotroot));
-            shellToRun = "su";
-        } else {
-            outputView.append(getString(R.string.info_noroot));
-        }
-    }
-
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.menu_main, menu);
@@ -204,37 +213,20 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onSaveInstanceState(Bundle savedInstanceState) {
         savedInstanceState.putString("outputView", outputView.getText().toString());
-        savedInstanceState.putString("shellToRun", shellToRun);
+        savedInstanceState.putBoolean("useRoot", useRoot);
         super.onSaveInstanceState(savedInstanceState);
     }
 
     public void cancelScan() {
         Log.i(TAG, "Started Canceling scan!");
         cancelDialog.show();
-        executeTask.cancel(true);
-        Thread cancelThread = new Thread() {
-            @Override
-            public void run() {
-                try {
-                    if (scanProcess != null) {
-                        Integer pid = ProcessUtil.getpid(scanProcess);
-                        if (pid != null) {
-                            Integer childPid = ProcessUtil.getppid(pid, shellToRun);
-                            if (childPid != null) {
-                                String killstr = "/system/bin/kill -9 " + childPid;
-                                Log.i(TAG, "Executing kill: " + killstr);
-                                Runtime.getRuntime().exec(killstr);
-                            }
-                        }
-                        scanProcess.destroy();
-                    }
-                } catch (IOException e) {
-                    Log.e(TAG, "Error killing process", e);
-                }
-            }
-        };
-        Log.i(TAG, "Starting canceling thread.");
-        cancelThread.start();
+        if (executeTask != null) {
+            executeTask.cancel(true);
+        }
+        final ProcessUtil.RunningProcess proc = runningProcess;
+        if (proc != null) {
+            backgroundExecutor.execute(proc::cancel);
+        }
     }
 
     public void onScanButtonClick(View v) {
@@ -258,41 +250,36 @@ public class MainActivity extends AppCompatActivity {
         File dataDir = NmapBinUtil.getDataDir(this);
 
         String[] scanSwitches = getResources().getStringArray(R.array.scan_values_array);
-        String profileopt = " " + scanSwitches[spinner.getSelectedItemPosition()] + " ";
-
+        String profileopt = scanSwitches[spinner.getSelectedItemPosition()];
         String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
-        String userArgs = SanitUtil.PoorManFilter(editText.getText().toString());
-        String filteredDefaultOpts = SanitUtil.PoorManFilter(defaultopts);
         boolean autoDns = sharedPrefs.getBoolean("pref_auto_dns", true);
 
-        StringBuilder sbcmdline = new StringBuilder();
-        sbcmdline.append(NmapBinUtil.shellQuote(nmapbin));
-        sbcmdline.append(" --datadir ");
-        sbcmdline.append(NmapBinUtil.shellQuote(dataDir.getAbsolutePath()));
+        List<String> defaultArgList = ProcessUtil.splitArgs(defaultopts);
+        List<String> profileArgList = ProcessUtil.splitArgs(profileopt);
+        List<String> userArgList = ProcessUtil.splitArgs(editText.getText().toString());
 
-        if (autoDns && !NetUtil.hasExplicitDnsOption(filteredDefaultOpts, profileopt, userArgs)) {
-            sbcmdline.append(" ");
-            sbcmdline.append(NetUtil.buildDnsArgs(this));
+        List<String> argv = new ArrayList<>();
+        argv.add(nmapbin);
+        argv.add("--datadir");
+        argv.add(dataDir.getAbsolutePath());
+
+        if (autoDns && !NetUtil.hasExplicitDnsOption(defaultArgList, profileArgList, userArgList)) {
+            argv.addAll(NetUtil.buildDnsArgs(this));
         }
 
-        if (filteredDefaultOpts.length() > 0) {
-            sbcmdline.append(" ");
-            sbcmdline.append(filteredDefaultOpts);
-            sbcmdline.append(" ");
-        }
-        sbcmdline.append(profileopt);
-        sbcmdline.append(" ");
-        sbcmdline.append(userArgs);
-        String cmdline = sbcmdline.toString();
+        argv.addAll(defaultArgList);
+        argv.addAll(profileArgList);
+        argv.addAll(userArgList);
 
-        Log.i(TAG, "Executing: " + cmdline);
-        outputView.append(getString(R.string.info_executing) + cmdline + "\n");
+        String displayCmd = ProcessUtil.formatCommandForDisplay(argv);
+        Log.i(TAG, "Executing (root=" + useRoot + "): " + displayCmd);
+        outputView.append(getString(R.string.info_executing) + displayCmd + "\n");
 
         scanButton.setText(getString(R.string.scanbutton_stop));
         startedScan = true;
 
-        executeTask = new ExecuteTask(this);
-        executeTask.execute(cmdline);
+        executeTask = new ExecuteTask(this, argv, useRoot);
+        executeTask.execute();
     }
 
     @Override
@@ -347,53 +334,60 @@ public class MainActivity extends AppCompatActivity {
         scrollView.post(() -> scrollView.smoothScrollTo(0, outputView.getBottom()));
     }
 
-    private class ExecuteTask extends AsyncTask<String, String, String> {
+    private class ExecuteTask extends AsyncTask<Void, String, String> {
         final Context context;
+        final List<String> argv;
+        final boolean asRoot;
         PowerManager.WakeLock mWakeLock;
 
-        public ExecuteTask(Context context) {
+        public ExecuteTask(Context context, List<String> argv, boolean asRoot) {
             this.context = context;
+            this.argv = argv;
+            this.asRoot = asRoot;
         }
 
         @Override
-        protected String doInBackground(String... sParm) {
-            String cmdline = sParm[0];
-            String pstdout;
+        protected String doInBackground(Void... unused) {
             StringBuilder wholeoutput = new StringBuilder();
-            String[] commands = {cmdline};
+            ProcessUtil.RunningProcess proc = null;
 
             try {
-                ProcessBuilder processBuilder = new ProcessBuilder(shellToRun);
-                processBuilder.redirectErrorStream(true);
-                scanProcess = processBuilder.start();
+                proc = ProcessUtil.RunningProcess.start(argv, asRoot);
+                runningProcess = proc;
 
-                DataOutputStream outputStream = new DataOutputStream(scanProcess.getOutputStream());
-                BufferedReader inputStream = new BufferedReader(new InputStreamReader(scanProcess.getInputStream()));
-
-                for (String single : commands) {
-                    Log.i(TAG, "Single Executing: " + single);
-                    outputStream.writeBytes(single + "\n");
-                    outputStream.flush();
-                }
-                outputStream.writeBytes("exit\n");
-                outputStream.flush();
-                while ((pstdout = inputStream.readLine()) != null) {
-                    if (isCancelled()) {
-                        scanProcess.destroy();
-                        break;
-                    } else {
+                try (BufferedReader inputStream = new BufferedReader(
+                        new InputStreamReader(proc.getProcess().getInputStream(), StandardCharsets.UTF_8))) {
+                    String pstdout;
+                    while ((pstdout = inputStream.readLine()) != null) {
+                        if (isCancelled() || proc.isCancelled()) {
+                            break;
+                        }
+                        if (proc.consumeSentinelLine(pstdout)) {
+                            continue;
+                        }
                         String line = pstdout + "\n";
                         wholeoutput.append(line);
                         Log.i(TAG, "Stdout: " + line);
-                        publishProgress(line, null);
+                        publishProgress(line);
                     }
                 }
 
-                if (!isCancelled()) {
-                    scanProcess.waitFor();
+                if (!isCancelled() && !proc.isCancelled()) {
+                    proc.getProcess().waitFor();
                 }
-            } catch (IOException | InterruptedException e) {
-                throw new RuntimeException(e);
+            } catch (IOException e) {
+                if (!isCancelled() && (proc == null || !proc.isCancelled())) {
+                    String errLine = "Error running scan: " + e.getMessage() + "\n";
+                    Log.e(TAG, errLine, e);
+                    publishProgress(errLine);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                if (proc != null && (isCancelled() || proc.isCancelled())) {
+                    proc.cancel();
+                }
+                runningProcess = null;
             }
 
             return wholeoutput.toString();
@@ -402,16 +396,19 @@ public class MainActivity extends AppCompatActivity {
         @Override
         protected void onPreExecute() {
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getClass().getName());
-            mWakeLock.acquire();
+            if (pm != null) {
+                mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getClass().getName());
+                mWakeLock.acquire(SCAN_WAKELOCK_TIMEOUT_MS);
+            }
 
             Toast.makeText(context, getString(R.string.toast_scan_started), Toast.LENGTH_SHORT).show();
         }
 
         @Override
         protected void onProgressUpdate(String... progress) {
-            if (progress[0] != null) outputView.append(progress[0]);
-            if (progress[1] != null) outputView.append(progress[1]);
+            if (progress[0] != null) {
+                outputView.append(progress[0]);
+            }
             scrollToBottom();
         }
 
@@ -436,6 +433,9 @@ public class MainActivity extends AppCompatActivity {
         @Override
         protected void onPostExecute(String result) {
             cleanupOnEnd();
+            if (cancelDialog.isShowing()) {
+                cancelDialog.dismiss();
+            }
             Toast.makeText(context, getString(R.string.toast_scan_finished), Toast.LENGTH_SHORT).show();
         }
     }
