@@ -149,7 +149,7 @@ public class ScanService extends Service {
         }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_scan)
                 .setContentTitle(getString(R.string.notif_scan_title))
                 .setContentText(contentText)
                 .setOngoing(true)

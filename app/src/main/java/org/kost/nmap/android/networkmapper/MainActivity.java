@@ -1,25 +1,28 @@
 package org.kost.nmap.android.networkmapper;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.ProgressBar;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -29,6 +32,14 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.preference.PreferenceManager;
 
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
+import com.google.android.material.textfield.TextInputEditText;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,61 +47,161 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_POST_NOTIFICATIONS = 101;
+    private static final int AUTO_SCROLL_THRESHOLD_PX = 64;
+    private static final String STATE_PROFILE_INDEX = "selectedProfileIndex";
+    private static final String STATE_NOTIF_REQUESTED = "notifPermRequested";
 
     private TextView outputView;
-    private EditText editText;
+    private TextView commandPreview;
+    private TextInputEditText editText;
     private ScrollView scrollView;
-    private Spinner spinner;
-    private Button scanButton;
-    private ProgressBar progressBar;
+    private MaterialAutoCompleteTextView profileDropdown;
+    private MaterialButton scanButton;
+    private LinearProgressIndicator progressBar;
 
     private SharedPreferences sharedPrefs;
     private ScanViewModel viewModel;
+    private int selectedProfileIndex = 0;
     private boolean notificationPermissionRequested;
+    private boolean autoScroll = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
 
         sharedPrefs = PreferenceManager.getDefaultSharedPreferences(this);
         setContentView(R.layout.activity_main);
 
-        // Android 15+ (targetSdk 35+) always draws edge-to-edge: keep content clear of system bars and IME
-        final View rootView = findViewById(R.id.rootLayout);
-        final int basePadL = rootView.getPaddingLeft(), basePadT = rootView.getPaddingTop();
-        final int basePadR = rootView.getPaddingRight(), basePadB = rootView.getPaddingBottom();
-        ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+
+        final View appBar = findViewById(R.id.appBar);
+        final View contentContainer = findViewById(R.id.contentContainer);
+        final int basePadL = contentContainer.getPaddingLeft();
+        final int basePadT = contentContainer.getPaddingTop();
+        final int basePadR = contentContainer.getPaddingRight();
+        final int basePadB = contentContainer.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.rootLayout), (v, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-            v.setPadding(basePadL + bars.left, basePadT + bars.top, basePadR + bars.right, basePadB + bars.bottom);
+            appBar.setPadding(bars.left, bars.top, bars.right, 0);
+            contentContainer.setPadding(
+                    basePadL + bars.left,
+                    basePadT,
+                    basePadR + bars.right,
+                    basePadB + bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
 
         outputView = findViewById(R.id.outputView);
+        commandPreview = findViewById(R.id.commandPreview);
         editText = findViewById(R.id.editText);
         scrollView = findViewById(R.id.scrollView);
-        spinner = findViewById(R.id.spinner);
+        profileDropdown = findViewById(R.id.profileDropdown);
         scanButton = findViewById(R.id.scanButton);
         progressBar = findViewById(R.id.progressBar);
 
         if (savedInstanceState != null) {
-            notificationPermissionRequested = savedInstanceState.getBoolean("notifPermRequested", false);
+            selectedProfileIndex = savedInstanceState.getInt(STATE_PROFILE_INDEX, 0);
+            if (selectedProfileIndex < 0 || selectedProfileIndex >= ScanProfile.ALL.size()) {
+                selectedProfileIndex = 0;
+            }
+            notificationPermissionRequested = savedInstanceState.getBoolean(STATE_NOTIF_REQUESTED, false);
         }
 
         viewModel = new ViewModelProvider(this).get(ScanViewModel.class);
+
+        setupInputs();
+        setupAutoScroll();
         observeViewModel();
+        refreshProfileDropdown(viewModel.isRootAvailable());
+        updateCommandPreview();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateCommandPreview();
     }
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
-        outState.putBoolean("notifPermRequested", notificationPermissionRequested);
+        outState.putInt(STATE_PROFILE_INDEX, selectedProfileIndex);
+        outState.putBoolean(STATE_NOTIF_REQUESTED, notificationPermissionRequested);
         super.onSaveInstanceState(outState);
+    }
+
+    private void setupInputs() {
+        scanButton.setOnClickListener(this::onScanButtonClick);
+
+        profileDropdown.setOnItemClickListener((parent, view, position, id) -> {
+            selectedProfileIndex = position;
+            updateCommandPreview();
+        });
+
+        editText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                updateCommandPreview();
+            }
+        });
+
+        editText.setOnEditorActionListener((v, actionId, event) -> {
+            boolean isGo = actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null
+                        && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN);
+            if (isGo && !viewModel.isScanActive()) {
+                hideKeyboard();
+                onScanButtonClick(scanButton);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void setupAutoScroll() {
+        scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            View child = scrollView.getChildAt(0);
+            if (child != null) {
+                int distanceFromBottom = child.getBottom() - (scrollView.getHeight() + scrollY);
+                autoScroll = distanceFromBottom <= AUTO_SCROLL_THRESHOLD_PX;
+            }
+        });
+    }
+
+    private void refreshProfileDropdown(boolean hasRoot) {
+        List<String> labels = new ArrayList<>(ScanProfile.ALL.size());
+        for (ScanProfile profile : ScanProfile.ALL) {
+            labels.add(profile.getDisplayLabel(hasRoot));
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_list_item_1, labels);
+        profileDropdown.setAdapter(adapter);
+        profileDropdown.setText(labels.get(selectedProfileIndex), false);
     }
 
     private void observeViewModel() {
         viewModel.getOutput().observe(this, text -> {
             outputView.setText(text != null ? text : "");
-            scrollToBottom();
+            if (autoScroll) {
+                scrollToBottom();
+            }
+        });
+
+        viewModel.hasRoot().observe(this, hasRoot -> {
+            refreshProfileDropdown(Boolean.TRUE.equals(hasRoot));
+            updateCommandPreview();
         });
 
         viewModel.isScanning().observe(this, scanning -> updateControls());
@@ -117,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
             if (extractProgress[1] > 0) {
                 progressBar.setIndeterminate(false);
                 progressBar.setMax(extractProgress[1]);
-                progressBar.setProgress(extractProgress[0]);
+                progressBar.setProgressCompat(extractProgress[0], false);
             } else {
                 progressBar.setIndeterminate(true);
             }
@@ -131,12 +242,47 @@ public class MainActivity extends AppCompatActivity {
         if (canceling) {
             scanButton.setText(getString(R.string.scanbutton_stopping));
             scanButton.setEnabled(false);
+            applyButtonColors(com.google.android.material.R.attr.colorError,
+                    com.google.android.material.R.attr.colorOnError);
         } else if (scanning) {
             scanButton.setText(getString(R.string.scanbutton_stop));
             scanButton.setEnabled(true);
+            applyButtonColors(com.google.android.material.R.attr.colorError,
+                    com.google.android.material.R.attr.colorOnError);
         } else {
             scanButton.setText(getString(R.string.scanbtn));
             scanButton.setEnabled(dataReady);
+            applyButtonColors(androidx.appcompat.R.attr.colorPrimary,
+                    com.google.android.material.R.attr.colorOnPrimary);
+        }
+    }
+
+    private void applyButtonColors(int bgAttr, int fgAttr) {
+        int bgColor = MaterialColors.getColor(scanButton, bgAttr);
+        int fgColor = MaterialColors.getColor(scanButton, fgAttr);
+        scanButton.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+        scanButton.setTextColor(fgColor);
+    }
+
+    private void updateCommandPreview() {
+        boolean hasRoot = viewModel != null && viewModel.isRootAvailable();
+        ScanProfile profile = ScanProfile.ALL.get(selectedProfileIndex);
+        String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+        Editable editable = editText.getText();
+        String targetInput = editable != null ? editable.toString() : "";
+
+        List<String> previewArgs = new ArrayList<>();
+        previewArgs.add(hasRoot ? "su -c nmap" : "nmap");
+        previewArgs.addAll(ProcessUtil.splitArgs(defaultopts));
+        previewArgs.addAll(ProcessUtil.splitArgs(profile.getArgs(hasRoot)));
+        previewArgs.addAll(ProcessUtil.splitArgs(targetInput));
+        commandPreview.setText(ProcessUtil.formatCommandForDisplay(previewArgs));
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(editText.getWindowToken(), 0);
         }
     }
 
@@ -170,18 +316,24 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        hideKeyboard();
         requestNotificationPermissionIfNeeded();
+        autoScroll = true;
 
         File dataDir = NmapBinUtil.getDataDir(this);
+        boolean hasRoot = viewModel.isRootAvailable();
+        ScanProfile profile = ScanProfile.ALL.get(selectedProfileIndex);
+        if (profile.isRootOnly() && !hasRoot) {
+            viewModel.appendOutput(getString(R.string.info_root_required_profile));
+        }
 
-        String[] scanSwitches = getResources().getStringArray(R.array.scan_values_array);
-        String profileopt = scanSwitches[spinner.getSelectedItemPosition()];
         String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
         boolean autoDns = sharedPrefs.getBoolean("pref_auto_dns", true);
-        String targetInput = editText.getText().toString();
+        Editable editable = editText.getText();
+        String targetInput = editable != null ? editable.toString() : "";
 
         List<String> defaultArgList = ProcessUtil.splitArgs(defaultopts);
-        List<String> profileArgList = ProcessUtil.splitArgs(profileopt);
+        List<String> profileArgList = ProcessUtil.splitArgs(profile.getArgs(hasRoot));
         List<String> userArgList = ProcessUtil.splitArgs(targetInput);
 
         List<String> argv = new ArrayList<>();
@@ -212,13 +364,12 @@ public class MainActivity extends AppCompatActivity {
         int id = item.getItemId();
 
         if (id == R.id.action_settings) {
-            Intent i = new Intent(getApplicationContext(), SettingsActivity.class);
-            startActivity(i);
+            startActivity(new Intent(getApplicationContext(), SettingsActivity.class));
         } else if (id == R.id.action_clear) {
             viewModel.clearOutput();
+            autoScroll = true;
         } else if (id == R.id.action_share) {
-            Intent sendIntent = new Intent();
-            sendIntent.setAction(Intent.ACTION_SEND);
+            Intent sendIntent = new Intent(Intent.ACTION_SEND);
             sendIntent.putExtra(Intent.EXTRA_TEXT, outputView.getText());
             sendIntent.setType("text/plain");
             startActivity(Intent.createChooser(sendIntent, getText(R.string.share_to)));
@@ -230,19 +381,26 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(getApplicationContext(), getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
             }
         } else if (id == R.id.action_displayip) {
+            autoScroll = true;
             viewModel.appendOutput(NetUtil.getIPs());
         } else if (id == R.id.action_about) {
             String aboutText = getString(R.string.aboutdlg_text) +
                     "\nBundled Nmap: " + NmapAssetUtil.getBundledNmapVersion(this);
-            AlertDialog.Builder aboutbuilder = new AlertDialog.Builder(this);
-            AlertDialog aboutdlg = aboutbuilder.setTitle(getString(R.string.aboutdlg_title))
-                    .setMessage(aboutText).create();
-            aboutdlg.show();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.aboutdlg_title)
+                    .setMessage(aboutText)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
         }
         return super.onOptionsItemSelected(item);
     }
 
     private void scrollToBottom() {
-        scrollView.post(() -> scrollView.smoothScrollTo(0, outputView.getBottom()));
+        scrollView.post(() -> {
+            View child = scrollView.getChildAt(0);
+            if (child != null) {
+                scrollView.smoothScrollTo(0, child.getBottom());
+            }
+        });
     }
 }

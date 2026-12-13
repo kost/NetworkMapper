@@ -44,6 +44,14 @@ public class ScanViewModel extends AndroidViewModel {
         return session.getEventMessageRes();
     }
 
+    public LiveData<Boolean> hasRoot() {
+        return session.hasRoot();
+    }
+
+    public boolean isRootAvailable() {
+        return session.isRootAvailable();
+    }
+
     public void consumeEvent() {
         session.consumeEvent();
     }

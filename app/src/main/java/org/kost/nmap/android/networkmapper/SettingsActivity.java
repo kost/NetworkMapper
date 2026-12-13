@@ -4,12 +4,15 @@ import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
 
+import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.EditTextPreference;
 import androidx.preference.PreferenceFragmentCompat;
+
+import com.google.android.material.appbar.MaterialToolbar;
 
 /**
  * Application settings.
@@ -18,19 +21,23 @@ public class SettingsActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
 
+        MaterialToolbar toolbar = findViewById(R.id.settingsToolbar);
+        setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
-        // Android 15+ (targetSdk 35+) always draws edge-to-edge
-        View root = findViewById(R.id.settings_container);
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+        View appBar = findViewById(R.id.settingsAppBar);
+        View container = findViewById(R.id.settings_container);
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.settingsRoot), (v, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            appBar.setPadding(bars.left, bars.top, bars.right, 0);
+            container.setPadding(bars.left, 0, bars.right, bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
 

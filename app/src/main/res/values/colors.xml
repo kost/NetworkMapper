@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Teal / Slate light palette -->
+    <color name="md_theme_primary">#006874</color>
+    <color name="md_theme_onPrimary">#FFFFFF</color>
+    <color name="md_theme_primaryContainer">#9EEFFD</color>
+    <color name="md_theme_onPrimaryContainer">#001F24</color>
+
+    <color name="md_theme_secondary">#4A6267</color>
+    <color name="md_theme_onSecondary">#FFFFFF</color>
+    <color name="md_theme_secondaryContainer">#CDE7EC</color>
+    <color name="md_theme_onSecondaryContainer">#051F23</color>
+
+    <color name="md_theme_error">#BA1A1A</color>
+    <color name="md_theme_onError">#FFFFFF</color>
+
+    <color name="md_theme_background">#F5FAFB</color>
+    <color name="md_theme_onBackground">#171D1E</color>
+    <color name="md_theme_surface">#F5FAFB</color>
+    <color name="md_theme_onSurface">#171D1E</color>
+    <color name="md_theme_surfaceVariant">#DBE4E6</color>
+    <color name="md_theme_onSurfaceVariant">#3F484A</color>
+    <color name="md_theme_outline">#6F797A</color>
+
+    <!-- Terminal output pane (crisp light-on-dark console look in light mode too, or high-contrast dark slate) -->
+    <color name="terminal_background">#0F171A</color>
+    <color name="terminal_text">#E1F0F3</color>
+    <color name="terminal_stroke">#28393E</color>
+    <color name="command_preview_text">#3F484A</color>
+
+    <!-- Adaptive launcher icon background -->
+    <color name="ic_launcher_bg">#0D2B33</color>
+</resources>

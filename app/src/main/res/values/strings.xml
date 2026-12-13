@@ -2,38 +2,39 @@
 <resources>
 
     <string name="app_name">NetworkMapper</string>
-    <string name="hello_world">Welcome!</string>
 
     <string name="action_settings">Settings</string>
     <string name="action_about">About</string>
     <string name="action_displayip">Display IP</string>
-
-    <string name="scanbtn">Scan!</string>
     <string name="action_clear">Clear Screen</string>
     <string name="action_share">Share</string>
+    <string name="action_copy2clipboard">Copy to Clipboard</string>
     <string name="share_to">Share to</string>
 
+    <string name="label_profile">Profile</string>
+    <string name="hint_targets">Target host, IP, CIDR, or flags</string>
+    <string name="scanbtn">Scan</string>
+    <string name="scanbutton_stop">Stop</string>
+    <string name="scanbutton_stopping">Stopping…</string>
+
     <string name="info_gotroot">Root access gained.\n</string>
-    <string name="info_noroot">No root access. Limited scans.\n</string>
+    <string name="info_noroot">No root access. Using non-root scan profiles.\n</string>
 
-    <string name="info_binary_ok">Binary is present and executable. You can scan!\n</string>
-    <string name="info_binary_notok">Nmap binary not found or not executable: </string>
-    <string name="info_extracting_data">Preparing bundled Nmap data files...\n</string>
+    <string name="info_binary_notok">"Nmap binary not found or not executable: "</string>
+    <string name="info_extracting_data">Preparing bundled Nmap data files…\n</string>
     <string name="info_data_ready">Nmap data files ready.\n</string>
-    <string name="info_data_error">Error extracting Nmap data files: </string>
+    <string name="info_data_error">"Error extracting Nmap data files: "</string>
+    <string name="info_root_required_profile">Note: Selected profile requires root access.\n</string>
 
-    <string name="info_executing">Executing: </string>
+    <string name="info_executing">"Executing: "</string>
 
-    <string name="aboutdlg_title">About...</string>
-    <string name="aboutdlg_text">NetworkMapper\nCopyright © 2015. Vlatko Kosturjak\nhttps://github.com/kost/NetworkMapper/</string>
+    <string name="aboutdlg_title">About NetworkMapper</string>
+    <string name="aboutdlg_text">NetworkMapper\nCopyright © 2015–2026 Vlatko Kosturjak\nhttps://github.com/kost/NetworkMapper/</string>
 
     <string name="toast_scan_started">Scan started</string>
     <string name="toast_scan_finished">Scan finished</string>
-    <string name="dlg_progress_title_extraction">Preparing Nmap data files...</string>
-    <string name="scanbutton_stop">Stop</string>
-    <string name="scanbutton_stopping">Stopping...</string>
     <string name="toast_scan_canceled">Scan cancelled!</string>
-    <string name="action_copy2clipboard">Copy to Clipboard</string>
+    <string name="dlg_progress_title_extraction">Preparing Nmap data files…</string>
     <string name="clipboard_title">Nmap scan</string>
     <string name="toast_copy2cliboard">Output copied to clipboard</string>
 
@@ -41,32 +42,7 @@
     <string name="notif_channel_scan_desc">Shows progress and a Stop action while an Nmap scan is running</string>
     <string name="notif_scan_title">Nmap scan running</string>
     <string name="notif_scan_running">Scanning: %1$s</string>
-    <string name="notif_scan_canceling">Canceling scan...</string>
+    <string name="notif_scan_canceling">Canceling scan…</string>
     <string name="notif_action_stop">Stop</string>
-
-    <string-array name="scan_array">
-        <item>Regular</item>
-        <item>Intense</item>
-        <item>Quick</item>
-        <item>Ping</item>
-        <item>Quick+</item>
-        <item>Quick+Trace</item>
-        <item>Intense+UDP</item>
-        <item>Intense/All</item>
-        <item>Intense-Ping</item>
-        <item>Slow</item>
-    </string-array>
-    <string-array name="scan_values_array">
-        <item></item>
-        <item>-T4 -A -v</item>
-        <item>-T4 -F</item>
-        <item>-sn</item>
-        <item>-sV -T4 -O -F --version-light</item>
-        <item>-sn --traceroute</item>
-        <item>-sS -sU -T4 -A -v</item>
-        <item>-p 1-65535 -T4 -A -v</item>
-        <item>-T4 -A -v -Pn</item>
-        <item>-sS -sU -T4 -A -v -PE -PS80,443 -PA3389 -PP -PU40125 -PY --source-port 53 \"--script=default or (discovery and safe)\"</item>
-    </string-array>
 
 </resources>

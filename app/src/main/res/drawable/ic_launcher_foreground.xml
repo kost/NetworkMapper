@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle radar sweep wedge (0° to 60° NE) -->
+    <path
+        android:fillColor="#384FD8EB"
+        android:pathData="M54,54 L54,26 A28,28 0 0,1 78.25,40 Z" />
+
+    <!-- Crosshair lines -->
+    <path
+        android:pathData="M54,25 L54,83 M25,54 L83,54"
+        android:strokeWidth="1.4"
+        android:strokeColor="#4D9EEFFD" />
+
+    <!-- Outer radar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26 A28,28 0 1,0 54,82 A28,28 0 1,0 54,26 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#4FD8EB" />
+
+    <!-- Middle radar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,35.5 A18.5,18.5 0 1,0 54,72.5 A18.5,18.5 0 1,0 54,35.5 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#994FD8EB" />
+
+    <!-- Inner radar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,44.5 A9.5,9.5 0 1,0 54,63.5 A9.5,9.5 0 1,0 54,44.5 Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#CC9EEFFD" />
+
+    <!-- Radar sweep beam -->
+    <path
+        android:pathData="M54,54 L73.8,34.2"
+        android:strokeWidth="2.8"
+        android:strokeColor="#9EEFFD"
+        android:strokeLineCap="round" />
+
+    <!-- Center hub node -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,50.5 A3.5,3.5 0 1,0 54,57.5 A3.5,3.5 0 1,0 54,50.5 Z" />
+
+    <!-- Detected host blip 1 (NE) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67.5,37.5 A3.2,3.2 0 1,0 67.5,43.9 A3.2,3.2 0 1,0 67.5,37.5 Z" />
+
+    <!-- Detected host blip 2 (SW) -->
+    <path
+        android:fillColor="#9EEFFD"
+        android:pathData="M40.5,63.5 A2.8,2.8 0 1,0 40.5,69.1 A2.8,2.8 0 1,0 40.5,63.5 Z" />
+
+    <!-- Detected host blip 3 (SE) -->
+    <path
+        android:fillColor="#9EEFFD"
+        android:pathData="M69,63 A2.4,2.4 0 1,0 69,67.8 A2.4,2.4 0 1,0 69,63 Z" />
+
+</vector>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Teal / Slate dark palette -->
+    <color name="md_theme_primary">#4FD8EB</color>
+    <color name="md_theme_onPrimary">#00363D</color>
+    <color name="md_theme_primaryContainer">#004F58</color>
+    <color name="md_theme_onPrimaryContainer">#9EEFFD</color>
+
+    <color name="md_theme_secondary">#B1CBD0</color>
+    <color name="md_theme_onSecondary">#1C3438</color>
+    <color name="md_theme_secondaryContainer">#334B4F</color>
+    <color name="md_theme_onSecondaryContainer">#CDE7EC</color>
+
+    <color name="md_theme_error">#FFB4AB</color>
+    <color name="md_theme_onError">#690005</color>
+
+    <color name="md_theme_background">#0E1415</color>
+    <color name="md_theme_onBackground">#DEE3E5</color>
+    <color name="md_theme_surface">#0E1415</color>
+    <color name="md_theme_onSurface">#DEE3E5</color>
+    <color name="md_theme_surfaceVariant">#3F484A</color>
+    <color name="md_theme_onSurfaceVariant">#BFC8CA</color>
+    <color name="md_theme_outline">#899294</color>
+
+    <!-- Terminal output pane -->
+    <color name="terminal_background">#080D0F</color>
+    <color name="terminal_text">#D7EFF3</color>
+    <color name="terminal_stroke">#233338</color>
+    <color name="command_preview_text">#9FB0B4</color>
+</resources>
