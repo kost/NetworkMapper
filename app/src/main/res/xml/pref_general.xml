@@ -7,4 +7,11 @@
         android:defaultValue="@string/pref_default_defaultopts"
         app:iconSpaceReserved="false" />
 
+    <SwitchPreferenceCompat
+        android:key="pref_auto_dns"
+        android:title="@string/pref_title_auto_dns"
+        android:summary="@string/pref_summary_auto_dns"
+        android:defaultValue="true"
+        app:iconSpaceReserved="false" />
+
 </PreferenceScreen>

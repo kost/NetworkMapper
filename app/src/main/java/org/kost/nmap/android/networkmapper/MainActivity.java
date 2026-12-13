@@ -261,20 +261,28 @@ public class MainActivity extends AppCompatActivity {
         String profileopt = " " + scanSwitches[spinner.getSelectedItemPosition()] + " ";
 
         String defaultopts = sharedPrefs.getString("pref_defaultopts", getString(R.string.pref_default_defaultopts));
+        String userArgs = SanitUtil.PoorManFilter(editText.getText().toString());
+        String filteredDefaultOpts = SanitUtil.PoorManFilter(defaultopts);
+        boolean autoDns = sharedPrefs.getBoolean("pref_auto_dns", true);
 
         StringBuilder sbcmdline = new StringBuilder();
         sbcmdline.append(NmapBinUtil.shellQuote(nmapbin));
         sbcmdline.append(" --datadir ");
         sbcmdline.append(NmapBinUtil.shellQuote(dataDir.getAbsolutePath()));
 
-        if (defaultopts.length() > 0) {
+        if (autoDns && !NetUtil.hasExplicitDnsOption(filteredDefaultOpts, profileopt, userArgs)) {
             sbcmdline.append(" ");
-            sbcmdline.append(SanitUtil.PoorManFilter(defaultopts));
+            sbcmdline.append(NetUtil.buildDnsArgs(this));
+        }
+
+        if (filteredDefaultOpts.length() > 0) {
+            sbcmdline.append(" ");
+            sbcmdline.append(filteredDefaultOpts);
             sbcmdline.append(" ");
         }
         sbcmdline.append(profileopt);
         sbcmdline.append(" ");
-        sbcmdline.append(SanitUtil.PoorManFilter(editText.getText().toString()));
+        sbcmdline.append(userArgs);
         String cmdline = sbcmdline.toString();
 
         Log.i(TAG, "Executing: " + cmdline);

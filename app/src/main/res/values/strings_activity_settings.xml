@@ -3,4 +3,7 @@
 
     <string name="pref_title_defaultopts">Default Command-Line Options</string>
     <string name="pref_default_defaultopts" />
+
+    <string name="pref_title_auto_dns">Auto-detect DNS servers</string>
+    <string name="pref_summary_auto_dns">Pass active network DNS servers to Nmap (uses --system-dns when Private DNS is active)</string>
 </resources>
