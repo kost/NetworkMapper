@@ -3,6 +3,7 @@
 
     <string name="app_name">NetworkMapper</string>
 
+    <string name="action_target_lan">Target LAN</string>
     <string name="action_history">Scan History</string>
     <string name="action_export">Export Output…</string>
     <string name="action_settings">Settings</string>
@@ -16,7 +17,6 @@
     <string name="tool_nmap">Nmap</string>
     <string name="tool_nping">Nping</string>
     <string name="tool_ncat">Ncat</string>
-    <string name="btn_lan">LAN</string>
 
     <string name="label_profile">Profile</string>
     <string name="hint_targets_nmap">Target host, IP, CIDR, or flags</string>
@@ -59,7 +59,13 @@
     <string name="toast_export_error">Export failed: %1$s</string>
 
     <string name="aboutdlg_title">About NetworkMapper</string>
-    <string name="aboutdlg_text">NetworkMapper\nCopyright © 2015–2026 Vlatko Kosturjak\nhttps://github.com/kost/NetworkMapper/</string>
+    <string name="aboutdlg_body">Open-source Android frontend for the Nmap Security Scanner with bundled nmap, nping, ncat, and NSE data files.\n\nApp version: %1$s (%2$d)\nBundled Nmap suite: %3$s\nArchitecture: %4$s\nMode: %5$s\n\nAuthor: Vlatko Kosturjak and contributors\nCopyright © 2015–2026 Vlatko Kosturjak\n\nLicense: Dual-licensed under GPL v2+ and the Nmap Public Source License (NPSL).\nIncludes Nmap (nmap.org) and OpenSSL (openssl-library.org).</string>
+    <string name="aboutdlg_mode_root">Root (su)</string>
+    <string name="aboutdlg_mode_nonroot">Non-root (unprivileged)</string>
+    <string name="aboutdlg_github">GitHub</string>
+    <string name="aboutdlg_privacy">Privacy Policy</string>
+    <string name="aboutdlg_github_url">https://github.com/kost/NetworkMapper</string>
+    <string name="aboutdlg_privacy_url">https://github.com/kost/NetworkMapper/blob/master/PRIVACY.md</string>
 
     <string name="toast_scan_started">Scan started</string>
     <string name="toast_scan_finished">Scan finished</string>

@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.net.Uri;
@@ -29,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -70,7 +72,6 @@ public class MainActivity extends AppCompatActivity {
     private TextInputEditText editText;
     private ScrollView scrollView;
     private MaterialButtonToggleGroup toolToggleGroup;
-    private MaterialButton lanButton;
     private MaterialAutoCompleteTextView profileDropdown;
     private MaterialButton scanButton;
     private LinearProgressIndicator progressBar;
@@ -125,7 +126,6 @@ public class MainActivity extends AppCompatActivity {
         editText = findViewById(R.id.editText);
         scrollView = findViewById(R.id.scrollView);
         toolToggleGroup = findViewById(R.id.toolToggleGroup);
-        lanButton = findViewById(R.id.lanButton);
         profileDropdown = findViewById(R.id.profileDropdown);
         scanButton = findViewById(R.id.scanButton);
         progressBar = findViewById(R.id.progressBar);
@@ -209,7 +209,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        lanButton.setOnClickListener(v -> fillLocalSubnet());
         scanButton.setOnClickListener(this::onScanButtonClick);
 
         profileDropdown.setOnItemClickListener((parent, view, position, id) -> {
@@ -627,7 +626,9 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
 
-        if (id == R.id.action_history) {
+        if (id == R.id.action_target_lan) {
+            fillLocalSubnet();
+        } else if (id == R.id.action_history) {
             showHistoryDialog();
         } else if (id == R.id.action_export) {
             showExportDialog();
@@ -653,15 +654,54 @@ public class MainActivity extends AppCompatActivity {
             autoScroll = true;
             viewModel.appendOutput(NetUtil.getIPs(this));
         } else if (id == R.id.action_about) {
-            String aboutText = getString(R.string.aboutdlg_text) +
-                    "\nBundled Nmap: " + NmapAssetUtil.getBundledNmapVersion(this);
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.aboutdlg_title)
-                    .setMessage(aboutText)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
+            showAboutDialog();
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void showAboutDialog() {
+        String versionName = "?";
+        long versionCode = 0L;
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info.versionName != null) {
+                versionName = info.versionName;
+            }
+            versionCode = PackageInfoCompat.getLongVersionCode(info);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+
+        String abi = (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0)
+                ? Build.SUPPORTED_ABIS[0]
+                : "unknown";
+        String mode = getString(viewModel.isRootAvailable()
+                ? R.string.aboutdlg_mode_root
+                : R.string.aboutdlg_mode_nonroot);
+        String body = getString(
+                R.string.aboutdlg_body,
+                versionName,
+                versionCode,
+                NmapAssetUtil.getBundledNmapVersion(this),
+                abi,
+                mode);
+
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.mipmap.ic_launcher)
+                .setTitle(R.string.aboutdlg_title)
+                .setMessage(body)
+                .setNeutralButton(R.string.aboutdlg_github,
+                        (d, w) -> openUrl(getString(R.string.aboutdlg_github_url)))
+                .setNegativeButton(R.string.aboutdlg_privacy,
+                        (d, w) -> openUrl(getString(R.string.aboutdlg_privacy_url)))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {
+        }
     }
 
     private void scrollToBottom() {
