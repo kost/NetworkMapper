@@ -27,4 +27,11 @@
     <color name="terminal_text">#D7EFF3</color>
     <color name="terminal_stroke">#233338</color>
     <color name="command_preview_text">#9FB0B4</color>
+
+    <!-- Structured Hosts view colors -->
+    <color name="host_card_background">#141E21</color>
+    <color name="host_card_stroke">#26373C</color>
+    <color name="port_open_text">#6EE7B7</color>
+    <color name="port_filtered_text">#FCD34D</color>
+    <color name="port_closed_text">#94A3B8</color>
 </resources>

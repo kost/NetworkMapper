@@ -1,9 +1,59 @@
 <resources>
     <string name="title_activity_settings">Settings</string>
 
+    <string name="pref_cat_scan">Scanning</string>
+    <string name="pref_cat_appearance">Appearance</string>
+
     <string name="pref_title_defaultopts">Default Command-Line Options</string>
     <string name="pref_default_defaultopts" />
 
     <string name="pref_title_auto_dns">Auto-detect DNS servers</string>
-    <string name="pref_summary_auto_dns">Pass active network DNS servers to Nmap (uses --system-dns when Private DNS is active)</string>
+    <string name="pref_summary_auto_dns">Pass active network DNS servers to Nmap (uses system DNS when Private DNS is active)</string>
+
+    <string name="pref_title_use_root">Use root (su) when available</string>
+    <string name="pref_summary_use_root">Turn off to run unprivileged scans even on a rooted device</string>
+
+    <string name="pref_title_recheck_root">Re-check root access</string>
+    <string name="pref_summary_root_detected">Status: Root (su) detected — tap to re-check</string>
+    <string name="pref_summary_root_not_detected">Status: No root detected — tap to re-check</string>
+    <string name="pref_summary_root_checking">Checking root access…</string>
+
+    <string name="pref_title_save_last_format">Save last scan format</string>
+    <string-array name="pref_save_last_format_entries">
+        <item>XML only (-oX)</item>
+        <item>All formats (-oA: .xml, .nmap, .gnmap)</item>
+    </string-array>
+    <string-array name="pref_save_last_format_values">
+        <item>xml</item>
+        <item>all</item>
+    </string-array>
+
+    <string name="pref_title_theme">Theme</string>
+    <string-array name="pref_theme_entries">
+        <item>System default</item>
+        <item>Light</item>
+        <item>Dark</item>
+    </string-array>
+    <string-array name="pref_theme_values">
+        <item>system</item>
+        <item>light</item>
+        <item>dark</item>
+    </string-array>
+
+    <string name="pref_title_font_size">Terminal font size</string>
+    <string-array name="pref_font_size_entries">
+        <item>Small (10 sp)</item>
+        <item>Normal (12 sp)</item>
+        <item>Medium (14 sp)</item>
+        <item>Large (16 sp)</item>
+    </string-array>
+    <string-array name="pref_font_size_values">
+        <item>10</item>
+        <item>12</item>
+        <item>14</item>
+        <item>16</item>
+    </string-array>
+
+    <string name="pref_title_auto_compact_landscape">Auto-compact in landscape</string>
+    <string name="pref_summary_auto_compact_landscape">Automatically collapse extra controls in landscape orientation to maximize terminal height</string>
 </resources>

@@ -8,18 +8,25 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.Layout;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -65,13 +72,39 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_TOOL = "selectedTool";
     private static final String STATE_PROFILE_INDEX = "selectedProfileIndex";
     private static final String STATE_NOTIF_REQUESTED = "notifPermRequested";
+    private static final String STATE_SHOW_HOSTS = "showingHostsView";
+    private static final String STATE_SEARCH_OPEN = "searchBarOpen";
+    private static final String STATE_SEARCH_QUERY = "searchQuery";
+    private static final String STATE_COMPACT_MODE = "compactMode";
+    private static final String STATE_LAST_ORIENTATION = "lastOrientation";
 
+    private MaterialToolbar toolbar;
+    private LinearLayout targetRow;
+    private LinearLayout profileRow;
+    private View outputModeBar;
     private TextView outputView;
     private TextView commandPreview;
     private TextInputLayout targetInputLayout;
     private TextInputEditText editText;
     private ScrollView scrollView;
+    private View rawOutputCard;
+    private ScrollView hostsScrollView;
+    private LinearLayout hostsContainer;
     private MaterialButtonToggleGroup toolToggleGroup;
+    private MaterialButtonToggleGroup outputModeGroup;
+    private MaterialButton btnViewHosts;
+    private MaterialButton btnSearchToggle;
+    private View searchBar;
+    private EditText searchInput;
+    private TextView searchCount;
+    private View btnSearchPrev;
+    private View btnSearchNext;
+    private View btnSearchClose;
+    private View ncatInputBar;
+    private EditText ncatStdinInput;
+    private CheckBox ncatCrlfCheck;
+    private View btnNcatSend;
+    private View btnNcatEof;
     private MaterialAutoCompleteTextView profileDropdown;
     private MaterialButton scanButton;
     private LinearProgressIndicator progressBar;
@@ -82,6 +115,15 @@ public class MainActivity extends AppCompatActivity {
     private int selectedProfileIndex = 0;
     private boolean notificationPermissionRequested;
     private boolean autoScroll = true;
+    private boolean showingHostsView = false;
+    private boolean searchBarOpen = false;
+    private boolean compactMode = false;
+    private boolean lastAutoCompactLandscape = true;
+    private String currentSearchQuery = "";
+    private String lastRawOutput = "";
+    private List<Integer> matchOffsets = new ArrayList<>();
+    private int activeMatchIndex = 0;
+    private NmapXmlParser.ScanReport latestReport;
 
     private final ActivityResultLauncher<String> exportTextLauncher =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
@@ -89,7 +131,15 @@ public class MainActivity extends AppCompatActivity {
 
     private final ActivityResultLauncher<String> exportXmlLauncher =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("application/xml"),
-                    this::writeXmlExport);
+                    uri -> writeFileExport(uri, ScanHistoryStore.getLastXmlFile(this)));
+
+    private final ActivityResultLauncher<String> exportNormalLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
+                    uri -> writeFileExport(uri, ScanHistoryStore.getLastNormalFile(this)));
+
+    private final ActivityResultLauncher<String> exportGrepableLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
+                    uri -> writeFileExport(uri, ScanHistoryStore.getLastGrepableFile(this)));
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,7 +149,7 @@ public class MainActivity extends AppCompatActivity {
         sharedPrefs = PreferenceManager.getDefaultSharedPreferences(this);
         setContentView(R.layout.activity_main);
 
-        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
         final View appBar = findViewById(R.id.appBar);
@@ -120,28 +170,64 @@ public class MainActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
+        targetRow = findViewById(R.id.targetRow);
+        profileRow = findViewById(R.id.profileRow);
+        outputModeBar = findViewById(R.id.outputModeBar);
         outputView = findViewById(R.id.outputView);
         commandPreview = findViewById(R.id.commandPreview);
         targetInputLayout = findViewById(R.id.targetInputLayout);
         editText = findViewById(R.id.editText);
         scrollView = findViewById(R.id.scrollView);
+        rawOutputCard = findViewById(R.id.rawOutputCard);
+        hostsScrollView = findViewById(R.id.hostsScrollView);
+        hostsContainer = findViewById(R.id.hostsContainer);
         toolToggleGroup = findViewById(R.id.toolToggleGroup);
+        outputModeGroup = findViewById(R.id.outputModeGroup);
+        btnViewHosts = findViewById(R.id.btnViewHosts);
+        btnSearchToggle = findViewById(R.id.btnSearchToggle);
+        searchBar = findViewById(R.id.searchBar);
+        searchInput = findViewById(R.id.searchInput);
+        searchCount = findViewById(R.id.searchCount);
+        btnSearchPrev = findViewById(R.id.btnSearchPrev);
+        btnSearchNext = findViewById(R.id.btnSearchNext);
+        btnSearchClose = findViewById(R.id.btnSearchClose);
+        ncatInputBar = findViewById(R.id.ncatInputBar);
+        ncatStdinInput = findViewById(R.id.ncatStdinInput);
+        ncatCrlfCheck = findViewById(R.id.ncatCrlfCheck);
+        btnNcatSend = findViewById(R.id.btnNcatSend);
+        btnNcatEof = findViewById(R.id.btnNcatEof);
         profileDropdown = findViewById(R.id.profileDropdown);
         scanButton = findViewById(R.id.scanButton);
         progressBar = findViewById(R.id.progressBar);
+
+        int currentOrientation = getResources().getConfiguration().orientation;
+        lastAutoCompactLandscape = ThemeUtil.isAutoCompactLandscapeEnabled(sharedPrefs);
+        compactMode = computeDefaultCompactMode(currentOrientation);
 
         if (savedInstanceState != null) {
             selectedTool = ScanTool.fromName(savedInstanceState.getString(STATE_TOOL, ScanTool.NMAP.name()));
             selectedProfileIndex = clampProfileIndex(selectedTool, savedInstanceState.getInt(STATE_PROFILE_INDEX, 0));
             notificationPermissionRequested = savedInstanceState.getBoolean(STATE_NOTIF_REQUESTED, false);
+            showingHostsView = savedInstanceState.getBoolean(STATE_SHOW_HOSTS, false);
+            searchBarOpen = savedInstanceState.getBoolean(STATE_SEARCH_OPEN, false);
+            currentSearchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY, "");
+            int savedOrientation = savedInstanceState.getInt(STATE_LAST_ORIENTATION, currentOrientation);
+            if (savedOrientation == currentOrientation && savedInstanceState.containsKey(STATE_COMPACT_MODE)) {
+                compactMode = savedInstanceState.getBoolean(STATE_COMPACT_MODE, compactMode);
+            }
         }
 
         viewModel = new ViewModelProvider(this).get(ScanViewModel.class);
 
+        applyTerminalFontSize();
         setupInputs();
+        setupOutputModeAndSearch();
+        setupNcatInputBar();
         setupAutoScroll();
         observeViewModel();
         syncToolSelectionUi();
+        syncOutputModeAndSearchUi();
+        applyCompactModeUi();
         refreshProfileDropdown(viewModel.isRootAvailable());
         updateCommandPreview();
         updateControls();
@@ -150,6 +236,16 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyTerminalFontSize();
+        boolean autoLandscapeNow = ThemeUtil.isAutoCompactLandscapeEnabled(sharedPrefs);
+        if (autoLandscapeNow != lastAutoCompactLandscape) {
+            lastAutoCompactLandscape = autoLandscapeNow;
+            if (isLandscape()) {
+                compactMode = computeDefaultCompactMode(Configuration.ORIENTATION_LANDSCAPE);
+                applyCompactModeUi();
+            }
+        }
+        refreshProfileDropdown(viewModel.isRootAvailable());
         updateCommandPreview();
     }
 
@@ -158,11 +254,84 @@ public class MainActivity extends AppCompatActivity {
         outState.putString(STATE_TOOL, selectedTool.name());
         outState.putInt(STATE_PROFILE_INDEX, selectedProfileIndex);
         outState.putBoolean(STATE_NOTIF_REQUESTED, notificationPermissionRequested);
+        outState.putBoolean(STATE_SHOW_HOSTS, showingHostsView);
+        outState.putBoolean(STATE_SEARCH_OPEN, searchBarOpen);
+        outState.putString(STATE_SEARCH_QUERY, currentSearchQuery);
+        outState.putBoolean(STATE_COMPACT_MODE, compactMode);
+        outState.putInt(STATE_LAST_ORIENTATION, getResources().getConfiguration().orientation);
         super.onSaveInstanceState(outState);
     }
 
+    private boolean isLandscape() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private boolean computeDefaultCompactMode(int orientation) {
+        boolean savedCompact = ThemeUtil.isCompactModeSaved(sharedPrefs);
+        boolean autoLandscape = ThemeUtil.isAutoCompactLandscapeEnabled(sharedPrefs);
+        return savedCompact || (autoLandscape && orientation == Configuration.ORIENTATION_LANDSCAPE);
+    }
+
+    private void toggleCompactMode() {
+        compactMode = !compactMode;
+        if (!isLandscape() || !ThemeUtil.isAutoCompactLandscapeEnabled(sharedPrefs)) {
+            ThemeUtil.setCompactModeSaved(sharedPrefs, compactMode);
+        }
+        applyCompactModeUi();
+    }
+
+    private void applyCompactModeUi() {
+        int extraVis = compactMode ? View.GONE : View.VISIBLE;
+        toolToggleGroup.setVisibility(extraVis);
+        profileRow.setVisibility(extraVis);
+        commandPreview.setVisibility(extraVis);
+        outputModeBar.setVisibility(extraVis);
+
+        LinearLayout desiredParent = compactMode ? targetRow : profileRow;
+        if (scanButton.getParent() != desiredParent) {
+            if (scanButton.getParent() instanceof ViewGroup) {
+                ((ViewGroup) scanButton.getParent()).removeView(scanButton);
+            }
+            LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            btnLp.setMarginStart(compactMode ? dp(8) : 0);
+            desiredParent.addView(scanButton, btnLp);
+        }
+
+        LinearLayout.LayoutParams rowLp = (LinearLayout.LayoutParams) targetRow.getLayoutParams();
+        rowLp.topMargin = compactMode ? 0 : dp(6);
+        rowLp.bottomMargin = compactMode ? dp(6) : 0;
+        targetRow.setLayoutParams(rowLp);
+        targetRow.requestLayout();
+
+        updateCompactToolbarSubtitle();
+        invalidateOptionsMenu();
+    }
+
+    private void updateCompactToolbarSubtitle() {
+        if (toolbar == null) {
+            return;
+        }
+        if (!compactMode) {
+            toolbar.setSubtitle(null);
+            return;
+        }
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
+        ScanProfile profile = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
+        toolbar.setSubtitle(selectedTool.getDisplayName() + " • " + profile.getName());
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void applyTerminalFontSize() {
+        float sizeSp = ThemeUtil.getTerminalFontSizeSp(sharedPrefs);
+        outputView.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+    }
+
     private int clampProfileIndex(ScanTool tool, int index) {
-        int size = ScanProfile.forTool(tool).size();
+        int size = ScanProfile.forTool(this, tool).size();
         return (index >= 0 && index < size) ? index : 0;
     }
 
@@ -272,6 +441,190 @@ public class MainActivity extends AppCompatActivity {
         Toast.makeText(this, getString(R.string.toast_lan_filled, cidr), Toast.LENGTH_SHORT).show();
     }
 
+    private void setupOutputModeAndSearch() {
+        outputModeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                return;
+            }
+            boolean nextHosts = (checkedId == R.id.btnViewHosts);
+            if (nextHosts != showingHostsView) {
+                showingHostsView = nextHosts;
+                syncOutputModeAndSearchUi();
+                if (showingHostsView) {
+                    renderHostsView();
+                } else {
+                    renderRawOutput(false);
+                }
+            }
+        });
+
+        btnSearchToggle.setOnClickListener(v -> {
+            searchBarOpen = !searchBarOpen;
+            if (!searchBarOpen) {
+                clearSearch();
+            } else {
+                syncOutputModeAndSearchUi();
+                searchInput.requestFocus();
+            }
+        });
+
+        btnSearchClose.setOnClickListener(v -> {
+            searchBarOpen = false;
+            clearSearch();
+        });
+
+        btnSearchPrev.setOnClickListener(v -> navigateSearchMatch(-1));
+        btnSearchNext.setOnClickListener(v -> navigateSearchMatch(1));
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String nextQuery = s != null ? s.toString() : "";
+                if (!nextQuery.equals(currentSearchQuery)) {
+                    currentSearchQuery = nextQuery;
+                    activeMatchIndex = 0;
+                    if (showingHostsView) {
+                        renderHostsView();
+                    } else {
+                        renderRawOutput(!currentSearchQuery.isEmpty());
+                    }
+                }
+            }
+        });
+
+        searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                if (!showingHostsView) {
+                    navigateSearchMatch(1);
+                }
+                hideKeyboardFrom(searchInput);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void syncOutputModeAndSearchUi() {
+        int desiredBtn = showingHostsView ? R.id.btnViewHosts : R.id.btnViewRaw;
+        if (outputModeGroup.getCheckedButtonId() != desiredBtn) {
+            outputModeGroup.check(desiredBtn);
+        }
+        rawOutputCard.setVisibility(showingHostsView ? View.GONE : View.VISIBLE);
+        hostsScrollView.setVisibility(showingHostsView ? View.VISIBLE : View.GONE);
+        searchBar.setVisibility(searchBarOpen ? View.VISIBLE : View.GONE);
+
+        int rawNavVisibility = showingHostsView ? View.GONE : View.VISIBLE;
+        searchCount.setVisibility(rawNavVisibility);
+        btnSearchPrev.setVisibility(rawNavVisibility);
+        btnSearchNext.setVisibility(rawNavVisibility);
+
+        if (searchBarOpen && !currentSearchQuery.equals(searchInput.getText().toString())) {
+            searchInput.setText(currentSearchQuery);
+            searchInput.setSelection(currentSearchQuery.length());
+        }
+        invalidateOptionsMenu();
+    }
+
+    private void clearSearch() {
+        currentSearchQuery = "";
+        activeMatchIndex = 0;
+        matchOffsets.clear();
+        if (searchInput.length() > 0) {
+            searchInput.setText("");
+        }
+        hideKeyboardFrom(searchInput);
+        syncOutputModeAndSearchUi();
+        renderRawOutput(false);
+        renderHostsView();
+    }
+
+    private void navigateSearchMatch(int delta) {
+        if (matchOffsets.isEmpty()) {
+            return;
+        }
+        int total = matchOffsets.size();
+        activeMatchIndex = (activeMatchIndex + delta + total) % total;
+        renderRawOutput(true);
+    }
+
+    private void renderRawOutput(boolean scrollToActiveMatch) {
+        matchOffsets = TerminalHighlighter.findMatchOffsets(lastRawOutput, currentSearchQuery);
+        if (matchOffsets.isEmpty()) {
+            activeMatchIndex = 0;
+        } else if (activeMatchIndex >= matchOffsets.size()) {
+            activeMatchIndex = 0;
+        }
+
+        CharSequence formatted = TerminalHighlighter.format(
+                lastRawOutput, currentSearchQuery, activeMatchIndex, matchOffsets);
+        outputView.setText(formatted);
+
+        if (currentSearchQuery.isEmpty()) {
+            searchCount.setText("");
+        } else if (matchOffsets.isEmpty()) {
+            searchCount.setText(getString(R.string.search_match_count, 0, 0));
+        } else {
+            searchCount.setText(getString(R.string.search_match_count,
+                    activeMatchIndex + 1, matchOffsets.size()));
+        }
+
+        if (scrollToActiveMatch && !matchOffsets.isEmpty()) {
+            scrollToMatchOffset(matchOffsets.get(activeMatchIndex));
+        } else if (autoScroll) {
+            scrollToBottom();
+        }
+    }
+
+    private void scrollToMatchOffset(int offset) {
+        autoScroll = false;
+        outputView.post(() -> {
+            Layout layout = outputView.getLayout();
+            if (layout != null && offset >= 0 && offset <= outputView.length()) {
+                int line = layout.getLineForOffset(offset);
+                int y = layout.getLineTop(line);
+                scrollView.smoothScrollTo(0, Math.max(0, y - scrollView.getHeight() / 4));
+            }
+        });
+    }
+
+    private void renderHostsView() {
+        HostViewRenderer.render(this, hostsContainer, latestReport, currentSearchQuery);
+    }
+
+    private void setupNcatInputBar() {
+        Runnable sendLine = () -> {
+            Editable ed = ncatStdinInput.getText();
+            String line = ed != null ? ed.toString() : "";
+            autoScroll = true;
+            viewModel.sendInteractiveInput(line, ncatCrlfCheck.isChecked());
+            ncatStdinInput.setText("");
+        };
+
+        btnNcatSend.setOnClickListener(v -> sendLine.run());
+        ncatStdinInput.setOnEditorActionListener((v, actionId, event) -> {
+            boolean isSend = actionId == EditorInfo.IME_ACTION_SEND
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null
+                        && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN);
+            if (isSend) {
+                sendLine.run();
+                return true;
+            }
+            return false;
+        });
+
+        btnNcatEof.setOnClickListener(v -> viewModel.sendInteractiveEof());
+    }
+
     private void setupAutoScroll() {
         scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
             View child = scrollView.getChildAt(0);
@@ -283,7 +636,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshProfileDropdown(boolean hasRoot) {
-        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
         selectedProfileIndex = clampProfileIndex(selectedTool, selectedProfileIndex);
         List<String> labels = new ArrayList<>(profiles.size());
         for (ScanProfile profile : profiles) {
@@ -297,9 +650,25 @@ public class MainActivity extends AppCompatActivity {
 
     private void observeViewModel() {
         viewModel.getOutput().observe(this, text -> {
-            outputView.setText(text != null ? text : "");
-            if (autoScroll) {
-                scrollToBottom();
+            lastRawOutput = text != null ? text : "";
+            renderRawOutput(false);
+        });
+
+        viewModel.getLatestReport().observe(this, report -> {
+            latestReport = report;
+            if (report != null && report.hostsUp > 0) {
+                btnViewHosts.setText(getString(R.string.view_hosts_count, report.hostsUp));
+            } else {
+                btnViewHosts.setText(R.string.view_hosts);
+            }
+            renderHostsView();
+        });
+
+        viewModel.isInteractiveInputActive().observe(this, active -> {
+            boolean show = Boolean.TRUE.equals(active);
+            ncatInputBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (!show) {
+                hideKeyboardFrom(ncatStdinInput);
             }
         });
 
@@ -371,7 +740,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateCommandPreview() {
         boolean hasRoot = viewModel != null && viewModel.isRootAvailable();
-        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
         ScanProfile profile = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
         Editable editable = editText.getText();
         String targetInput = editable != null ? editable.toString() : "";
@@ -386,12 +755,20 @@ public class MainActivity extends AppCompatActivity {
         previewArgs.addAll(ProcessUtil.splitArgs(profilePreviewArgs));
         previewArgs.addAll(ProcessUtil.splitArgs(targetInput));
         commandPreview.setText(ProcessUtil.formatCommandForDisplay(previewArgs));
+        updateCompactToolbarSubtitle();
     }
 
     private void hideKeyboard() {
+        hideKeyboardFrom(editText);
+    }
+
+    private void hideKeyboardFrom(View view) {
+        if (view == null) {
+            return;
+        }
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) {
-            imm.hideSoftInputFromWindow(editText.getWindowToken(), 0);
+            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
         }
     }
 
@@ -428,10 +805,14 @@ public class MainActivity extends AppCompatActivity {
         hideKeyboard();
         requestNotificationPermissionIfNeeded();
         autoScroll = true;
+        if (selectedTool != ScanTool.NMAP && showingHostsView) {
+            showingHostsView = false;
+            syncOutputModeAndSearchUi();
+        }
 
         File dataDir = NmapBinUtil.getDataDir(this);
         boolean hasRoot = viewModel.isRootAvailable();
-        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
         ScanProfile profile = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
         if (profile.isRootOnly() && !hasRoot) {
             viewModel.appendOutput(getString(R.string.info_root_required_profile));
@@ -457,7 +838,13 @@ public class MainActivity extends AppCompatActivity {
                 argv.addAll(NetUtil.buildDnsArgs(this));
             }
 
-            if (!NetUtil.hasExplicitXmlOutputOption(defaultArgList, profileArgList, userArgList)) {
+            boolean saveAllFormats = ThemeUtil.isSaveAllFormatsEnabled(sharedPrefs);
+            if (saveAllFormats && !NetUtil.hasExplicitOutputOption(defaultArgList, profileArgList, userArgList)) {
+                File baseOut = ScanHistoryStore.getLastScanBaseFile(this);
+                argv.add("-oA");
+                argv.add(baseOut.getAbsolutePath());
+            } else if (!NetUtil.hasExplicitXmlOutputOption(defaultArgList, profileArgList, userArgList)) {
+                ScanHistoryStore.deleteNonXmlLastFiles(this);
                 File xmlOut = ScanHistoryStore.getLastXmlFile(this);
                 argv.add("-oX");
                 argv.add(xmlOut.getAbsolutePath());
@@ -535,7 +922,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void restoreEntryInputs(ScanHistoryStore.Entry entry) {
         selectedTool = entry.tool;
-        List<ScanProfile> profiles = ScanProfile.forTool(selectedTool);
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
         selectedProfileIndex = 0;
         for (int i = 0; i < profiles.size(); i++) {
             if (profiles.get(i).getName().equals(entry.profileName)) {
@@ -551,28 +938,50 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showExportDialog() {
-        String[] options = new String[]{
-                getString(R.string.export_text_option),
-                getString(R.string.export_xml_option)
-        };
+        boolean showAllFormats = ThemeUtil.isSaveAllFormatsEnabled(sharedPrefs)
+                || ScanHistoryStore.getLastNormalFile(this).isFile()
+                || ScanHistoryStore.getLastGrepableFile(this).isFile();
+
+        List<String> optionList = new ArrayList<>();
+        optionList.add(getString(R.string.export_text_option));
+        optionList.add(getString(R.string.export_xml_option));
+        if (showAllFormats) {
+            optionList.add(getString(R.string.export_nmap_option));
+            optionList.add(getString(R.string.export_gnmap_option));
+        }
+        String[] options = optionList.toArray(new String[0]);
+
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.export_title)
                 .setItems(options, (dialog, which) -> {
                     String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
                     if (which == 0) {
-                        CharSequence current = outputView.getText();
-                        if (current == null || current.length() == 0) {
+                        if (lastRawOutput.isEmpty()) {
                             Toast.makeText(this, R.string.toast_export_empty, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportTextLauncher.launch("networkmapper-" + stamp + ".txt");
-                    } else {
+                    } else if (which == 1) {
                         File xmlFile = ScanHistoryStore.getLastXmlFile(this);
                         if (!xmlFile.isFile() || xmlFile.length() == 0) {
                             Toast.makeText(this, R.string.toast_export_no_xml, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportXmlLauncher.launch("nmap-scan-" + stamp + ".xml");
+                    } else if (which == 2) {
+                        File nmapFile = ScanHistoryStore.getLastNormalFile(this);
+                        if (!nmapFile.isFile() || nmapFile.length() == 0) {
+                            Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        exportNormalLauncher.launch("nmap-scan-" + stamp + ".nmap");
+                    } else if (which == 3) {
+                        File gnmapFile = ScanHistoryStore.getLastGrepableFile(this);
+                        if (!gnmapFile.isFile() || gnmapFile.length() == 0) {
+                            Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        exportGrepableLauncher.launch("nmap-scan-" + stamp + ".gnmap");
                     }
                 })
                 .show();
@@ -586,7 +995,7 @@ public class MainActivity extends AppCompatActivity {
             if (out == null) {
                 throw new IOException("Unable to open destination");
             }
-            out.write(outputView.getText().toString().getBytes(StandardCharsets.UTF_8));
+            out.write(lastRawOutput.getBytes(StandardCharsets.UTF_8));
             out.flush();
             Toast.makeText(this, R.string.toast_export_ok, Toast.LENGTH_SHORT).show();
         } catch (IOException e) {
@@ -594,12 +1003,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void writeXmlExport(Uri uri) {
-        if (uri == null) {
+    private void writeFileExport(Uri uri, File sourceFile) {
+        if (uri == null || sourceFile == null) {
             return;
         }
-        File xmlFile = ScanHistoryStore.getLastXmlFile(this);
-        try (FileInputStream in = new FileInputStream(xmlFile);
+        try (FileInputStream in = new FileInputStream(sourceFile);
              OutputStream out = getContentResolver().openOutputStream(uri)) {
             if (out == null) {
                 throw new IOException("Unable to open destination");
@@ -623,11 +1031,48 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        MenuItem compactItem = menu.findItem(R.id.action_compact_mode);
+        if (compactItem != null) {
+            compactItem.setIcon(compactMode ? R.drawable.ic_compact_expand : R.drawable.ic_compact_collapse);
+            compactItem.setTitle(compactMode ? R.string.action_compact_exit : R.string.action_compact_enter);
+        }
+        MenuItem viewModeItem = menu.findItem(R.id.action_toggle_view_mode);
+        if (viewModeItem != null) {
+            viewModeItem.setVisible(compactMode);
+            viewModeItem.setIcon(showingHostsView ? R.drawable.ic_view_terminal : R.drawable.ic_view_hosts);
+            viewModeItem.setTitle(showingHostsView ? R.string.action_switch_raw : R.string.action_switch_hosts);
+        }
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
 
-        if (id == R.id.action_target_lan) {
+        if (id == R.id.action_compact_mode) {
+            toggleCompactMode();
+            return true;
+        } else if (id == R.id.action_toggle_view_mode) {
+            showingHostsView = !showingHostsView;
+            syncOutputModeAndSearchUi();
+            if (showingHostsView) {
+                renderHostsView();
+            } else {
+                renderRawOutput(false);
+            }
+            return true;
+        } else if (id == R.id.action_find) {
+            searchBarOpen = true;
+            syncOutputModeAndSearchUi();
+            searchInput.requestFocus();
+            return true;
+        } else if (id == R.id.action_target_lan) {
             fillLocalSubnet();
+        } else if (id == R.id.action_nse_scripts) {
+            openNseScriptPicker();
+        } else if (id == R.id.action_manage_profiles) {
+            openCustomProfileManager();
         } else if (id == R.id.action_history) {
             showHistoryDialog();
         } else if (id == R.id.action_export) {
@@ -640,13 +1085,13 @@ public class MainActivity extends AppCompatActivity {
         } else if (id == R.id.action_share) {
             Intent sendIntent = new Intent();
             sendIntent.setAction(Intent.ACTION_SEND);
-            sendIntent.putExtra(Intent.EXTRA_TEXT, outputView.getText());
+            sendIntent.putExtra(Intent.EXTRA_TEXT, lastRawOutput);
             sendIntent.setType("text/plain");
             startActivity(Intent.createChooser(sendIntent, getText(R.string.share_to)));
         } else if (id == R.id.action_copy2clipboard) {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_title), outputView.getText());
+                ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_title), lastRawOutput);
                 clipboard.setPrimaryClip(clip);
                 Toast.makeText(getApplicationContext(), getString(R.string.toast_copy2cliboard), Toast.LENGTH_SHORT).show();
             }
@@ -657,6 +1102,43 @@ public class MainActivity extends AppCompatActivity {
             showAboutDialog();
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void openNseScriptPicker() {
+        if (selectedTool != ScanTool.NMAP) {
+            selectedTool = ScanTool.NMAP;
+            selectedProfileIndex = 0;
+            syncToolSelectionUi();
+            refreshProfileDropdown(viewModel.isRootAvailable());
+            updateCommandPreview();
+            updateControls();
+        }
+        Editable ed = editText.getText();
+        String currentInput = ed != null ? ed.toString() : "";
+        NseScriptPickerDialog.show(this, currentInput, scripts -> {
+            String updated = NseScriptCatalog.applyScriptSelection(currentInput, scripts);
+            editText.setText(updated);
+            Editable newEd = editText.getText();
+            if (newEd != null) {
+                editText.setSelection(newEd.length());
+            }
+            updateCommandPreview();
+        });
+    }
+
+    private void openCustomProfileManager() {
+        boolean hasRoot = viewModel.isRootAvailable();
+        List<ScanProfile> profiles = ScanProfile.forTool(this, selectedTool);
+        ScanProfile current = profiles.get(clampProfileIndex(selectedTool, selectedProfileIndex));
+        String prefill = current.getArgs(hasRoot);
+        if (prefill.isEmpty()) {
+            Editable ed = editText.getText();
+            prefill = ed != null ? ed.toString().trim() : "";
+        }
+        CustomProfileDialog.showManager(this, selectedTool, prefill, () -> {
+            refreshProfileDropdown(viewModel.isRootAvailable());
+            updateCommandPreview();
+        });
     }
 
     private void showAboutDialog() {

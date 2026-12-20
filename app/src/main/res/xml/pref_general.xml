@@ -1,17 +1,75 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        android:key="pref_defaultopts"
-        android:title="@string/pref_title_defaultopts"
-        android:defaultValue="@string/pref_default_defaultopts"
-        app:iconSpaceReserved="false" />
+    <PreferenceCategory
+        android:title="@string/pref_cat_scan"
+        app:iconSpaceReserved="false">
 
-    <SwitchPreferenceCompat
-        android:key="pref_auto_dns"
-        android:title="@string/pref_title_auto_dns"
-        android:summary="@string/pref_summary_auto_dns"
-        android:defaultValue="true"
-        app:iconSpaceReserved="false" />
+        <EditTextPreference
+            android:defaultValue="@string/pref_default_defaultopts"
+            android:key="pref_defaultopts"
+            android:title="@string/pref_title_defaultopts"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_auto_dns"
+            android:summary="@string/pref_summary_auto_dns"
+            android:title="@string/pref_title_auto_dns"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_use_root"
+            android:summary="@string/pref_summary_use_root"
+            android:title="@string/pref_title_use_root"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_recheck_root"
+            android:title="@string/pref_title_recheck_root"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            android:defaultValue="xml"
+            android:entries="@array/pref_save_last_format_entries"
+            android:entryValues="@array/pref_save_last_format_values"
+            android:key="pref_save_last_format"
+            android:title="@string/pref_title_save_last_format"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/pref_cat_appearance"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            android:defaultValue="system"
+            android:entries="@array/pref_theme_entries"
+            android:entryValues="@array/pref_theme_values"
+            android:key="pref_theme"
+            android:title="@string/pref_title_theme"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <ListPreference
+            android:defaultValue="12"
+            android:entries="@array/pref_font_size_entries"
+            android:entryValues="@array/pref_font_size_values"
+            android:key="pref_font_size"
+            android:title="@string/pref_title_font_size"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_auto_compact_landscape"
+            android:summary="@string/pref_summary_auto_compact_landscape"
+            android:title="@string/pref_title_auto_compact_landscape"
+            app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
 
 </PreferenceScreen>

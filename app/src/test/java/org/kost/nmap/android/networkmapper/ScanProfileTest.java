@@ -48,4 +48,26 @@ public class ScanProfileTest {
         }
         assertTrue(foundCaProfile);
     }
+
+    @Test
+    public void customProfileAndInteractiveNcatPreset_haveExpectedProperties() {
+        ScanProfile custom = ScanProfile.custom("id-1", "My HTTP", "-sV -p 80,443", false);
+        assertTrue(custom.isCustom());
+        assertTrue(custom.getDisplayLabel(false).startsWith("★ "));
+        assertFalse(custom.getDisplayLabel(false).endsWith("(Root)"));
+
+        ScanProfile customRoot = ScanProfile.custom("id-2", "My SYN", "-sS -p 1-1000", true);
+        assertTrue(customRoot.isRootOnly());
+        assertTrue(customRoot.getDisplayLabel(false).endsWith("(Root)"));
+        assertFalse(customRoot.getDisplayLabel(true).endsWith("(Root)"));
+
+        boolean sawInteractiveConnect = false;
+        for (ScanProfile p : ScanProfile.forTool(ScanTool.NCAT)) {
+            if ("Interactive Connect".equals(p.getName())) {
+                sawInteractiveConnect = true;
+                assertFalse(p.getArgs(false).contains("--recv-only"));
+            }
+        }
+        assertTrue(sawInteractiveConnect);
+    }
 }

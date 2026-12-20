@@ -6,6 +6,7 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -197,15 +198,22 @@ public class ProcessUtil {
     public static final class RunningProcess {
         private final Process process;
         private final boolean asRoot;
+        private final Object stdinLock = new Object();
+        private boolean stdinClosed;
         private volatile Integer rootPid;
         private volatile boolean cancelled;
 
-        private RunningProcess(Process process, boolean asRoot) {
+        private RunningProcess(Process process, boolean asRoot, boolean stdinClosed) {
             this.process = process;
             this.asRoot = asRoot;
+            this.stdinClosed = stdinClosed;
         }
 
         public static RunningProcess start(List<String> argv, boolean asRoot) throws IOException {
+            return start(argv, asRoot, false);
+        }
+
+        public static RunningProcess start(List<String> argv, boolean asRoot, boolean keepStdinOpen) throws IOException {
             ProcessBuilder pb;
             if (!asRoot) {
                 pb = new ProcessBuilder(argv);
@@ -219,11 +227,15 @@ public class ProcessUtil {
             }
             pb.redirectErrorStream(true);
             Process p = pb.start();
-            try {
-                p.getOutputStream().close();
-            } catch (IOException ignored) {
+            boolean closed = false;
+            if (!keepStdinOpen) {
+                try {
+                    p.getOutputStream().close();
+                } catch (IOException ignored) {
+                }
+                closed = true;
             }
-            return new RunningProcess(p, asRoot);
+            return new RunningProcess(p, asRoot, closed);
         }
 
         public Process getProcess() {
@@ -232,6 +244,31 @@ public class ProcessUtil {
 
         public boolean isCancelled() {
             return cancelled;
+        }
+
+        public void sendInput(String line, boolean crlf) throws IOException {
+            synchronized (stdinLock) {
+                if (stdinClosed) {
+                    throw new IOException("Process stdin is already closed");
+                }
+                OutputStream os = process.getOutputStream();
+                String payload = (line != null ? line : "") + (crlf ? "\r\n" : "\n");
+                os.write(payload.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            }
+        }
+
+        public void closeStdin() {
+            synchronized (stdinLock) {
+                if (stdinClosed) {
+                    return;
+                }
+                stdinClosed = true;
+                try {
+                    process.getOutputStream().close();
+                } catch (IOException ignored) {
+                }
+            }
         }
 
         /**
@@ -254,6 +291,7 @@ public class ProcessUtil {
          */
         public void cancel() {
             cancelled = true;
+            closeStdin();
             if (asRoot) {
                 Integer pid = rootPid;
                 if (pid != null && pid > 0) {

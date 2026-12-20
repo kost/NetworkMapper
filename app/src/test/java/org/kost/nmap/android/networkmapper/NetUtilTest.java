@@ -35,6 +35,16 @@ public class NetUtilTest {
     }
 
     @Test
+    public void hasExplicitOutputOption_detectsAllNmapOutputFlags() {
+        assertTrue(NetUtil.hasExplicitOutputOption(Arrays.asList("-oX", "a.xml")));
+        assertTrue(NetUtil.hasExplicitOutputOption(Arrays.asList("-oA", "base")));
+        assertTrue(NetUtil.hasExplicitOutputOption(Arrays.asList("-oN", "a.nmap")));
+        assertTrue(NetUtil.hasExplicitOutputOption(Arrays.asList("-oG", "a.gnmap")));
+        assertTrue(NetUtil.hasExplicitOutputOption(Collections.singletonList("-oSa.skid")));
+        assertFalse(NetUtil.hasExplicitOutputOption(Arrays.asList("-O", "-sV", "-T4", "192.168.1.1")));
+    }
+
+    @Test
     public void computeIpv4Cidr_computesNetworkAddress() throws Exception {
         Inet4Address addr1 = (Inet4Address) InetAddress.getByName("192.168.8.42");
         assertEquals("192.168.8.0/24", NetUtil.computeIpv4Cidr(addr1, 24));

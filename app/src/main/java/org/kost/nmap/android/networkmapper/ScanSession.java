@@ -2,6 +2,8 @@ package org.kost.nmap.android.networkmapper;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.core.content.ContextCompat;
@@ -20,17 +22,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Process-wide state holder for Nmap startup (root check & asset extraction)
- * and active scan execution. Survives Activity recreation and bridges
- * ScanService (foreground execution) with ScanViewModel / MainActivity.
+ * Process-wide state holder for Nmap startup (root check & asset extraction),
+ * structured XML report parsing, interactive Ncat stdin, and active scan execution.
  */
 public final class ScanSession {
     private static final String TAG = "NetworkMapper";
     private static final int MAX_OUTPUT_CHARS = 2 * 1024 * 1024;
     private static final ScanSession INSTANCE = new ScanSession();
 
+    public interface RootCheckCallback {
+        void onResult(boolean rootDetected);
+    }
+
     private final ExecutorService initExecutor = Executors.newCachedThreadPool();
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService stdinExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean initialized = new AtomicBoolean(false);
     private final Object outputLock = new Object();
     private final StringBuilder outputBuffer = new StringBuilder();
@@ -41,9 +48,12 @@ public final class ScanSession {
     private final MutableLiveData<Boolean> dataReady = new MutableLiveData<>(false);
     private final MutableLiveData<int[]> extractProgress = new MutableLiveData<>(null);
     private final MutableLiveData<Boolean> hasRoot = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> interactiveInputActive = new MutableLiveData<>(false);
+    private final MutableLiveData<NmapXmlParser.ScanReport> latestReport = new MutableLiveData<>(null);
     private final MutableLiveData<Integer> eventMessageRes = new MutableLiveData<>(null);
 
-    private volatile boolean rootAvailable = false;
+    private volatile boolean rootDetected = false;
+    private volatile boolean rootPrefEnabled = true;
     private volatile boolean assetsReady = false;
     private volatile boolean scanActive = false;
     private volatile ProcessUtil.RunningProcess runningProcess;
@@ -88,6 +98,14 @@ public final class ScanSession {
         return hasRoot;
     }
 
+    public LiveData<Boolean> isInteractiveInputActive() {
+        return interactiveInputActive;
+    }
+
+    public LiveData<NmapXmlParser.ScanReport> getLatestReport() {
+        return latestReport;
+    }
+
     public LiveData<Integer> getEventMessageRes() {
         return eventMessageRes;
     }
@@ -96,8 +114,31 @@ public final class ScanSession {
         eventMessageRes.setValue(null);
     }
 
+    public boolean isRootDetected() {
+        return rootDetected;
+    }
+
     public boolean isRootAvailable() {
-        return rootAvailable;
+        return rootDetected && rootPrefEnabled;
+    }
+
+    public void setRootPreferenceEnabled(boolean enabled) {
+        rootPrefEnabled = enabled;
+        hasRoot.postValue(isRootAvailable());
+    }
+
+    public void recheckRoot(Context context, RootCheckCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        rootPrefEnabled = ThemeUtil.isUseRootEnabled(appContext);
+        initExecutor.execute(() -> {
+            boolean gotRoot = ProcessUtil.canRunRootCommands();
+            rootDetected = gotRoot;
+            hasRoot.postValue(isRootAvailable());
+            Log.i(TAG, "Re-checked root access: detected=" + gotRoot + ", effective=" + isRootAvailable());
+            if (callback != null) {
+                mainHandler.post(() -> callback.onResult(gotRoot));
+            }
+        });
     }
 
     public boolean isAssetsReady() {
@@ -128,15 +169,24 @@ public final class ScanSession {
         synchronized (pendingLock) {
             appContextRef = appContext;
         }
+        rootPrefEnabled = ThemeUtil.isUseRootEnabled(appContext);
         final String nmapBin = NmapBinUtil.determineNmapBinLocation(appContext);
         Log.i(TAG, "nmapbin: " + nmapBin);
 
         initExecutor.execute(() -> {
             boolean gotRoot = ProcessUtil.canRunRootCommands();
-            rootAvailable = gotRoot;
-            hasRoot.postValue(gotRoot);
-            Log.i(TAG, "Root access: " + gotRoot);
-            appendOutput(appContext.getString(gotRoot ? R.string.info_gotroot : R.string.info_noroot));
+            rootDetected = gotRoot;
+            boolean effective = isRootAvailable();
+            hasRoot.postValue(effective);
+            Log.i(TAG, "Root access: detected=" + gotRoot + ", effective=" + effective);
+            appendOutput(appContext.getString(effective ? R.string.info_gotroot : R.string.info_noroot));
+        });
+
+        initExecutor.execute(() -> {
+            NmapXmlParser.ScanReport existing = NmapXmlParser.parse(ScanHistoryStore.getLastXmlFile(appContext));
+            if (existing != null) {
+                latestReport.postValue(existing);
+            }
         });
 
         if (NmapAssetUtil.isDataUpToDate(appContext)) {
@@ -212,6 +262,8 @@ public final class ScanSession {
     public void startScan(Context context, ScanTool tool, String profileName,
                           List<String> argv, String targetSummary, String displayCmd) {
         final Context appContext = context.getApplicationContext();
+        rootPrefEnabled = ThemeUtil.isUseRootEnabled(appContext);
+        final boolean effectiveRoot = isRootAvailable();
         synchronized (pendingLock) {
             if (scanActive) {
                 return;
@@ -219,17 +271,18 @@ public final class ScanSession {
             scanActive = true;
             appContextRef = appContext;
             pendingArgv = new ArrayList<>(argv);
-            pendingAsRoot = rootAvailable;
+            pendingAsRoot = effectiveRoot;
             pendingTool = tool != null ? tool : ScanTool.NMAP;
             pendingProfileName = profileName != null ? profileName : "";
             pendingTargetSummary = targetSummary != null ? targetSummary : "";
             pendingDisplayCmd = displayCmd != null ? displayCmd : "";
         }
 
-        Log.i(TAG, "Executing " + pendingTool.getDisplayName() + " (root=" + rootAvailable + "): " + displayCmd);
+        Log.i(TAG, "Executing " + pendingTool.getDisplayName() + " (root=" + effectiveRoot + "): " + displayCmd);
         appendOutput(context.getString(R.string.info_executing) + displayCmd + "\n");
         scanning.postValue(true);
         canceling.postValue(false);
+        interactiveInputActive.postValue(pendingTool == ScanTool.NCAT);
         eventMessageRes.postValue(R.string.toast_scan_started);
 
         Intent serviceIntent = new Intent(context, ScanService.class);
@@ -268,13 +321,14 @@ public final class ScanSession {
             return;
         }
 
+        final boolean keepStdin = (tool == ScanTool.NCAT);
         scanExecutor.execute(() -> {
             long startMs = System.currentTimeMillis();
             StringBuilder runOutput = new StringBuilder();
             ProcessUtil.RunningProcess proc = null;
             boolean wasCancelled = false;
             try {
-                proc = ProcessUtil.RunningProcess.start(argv, asRoot);
+                proc = ProcessUtil.RunningProcess.start(argv, asRoot, keepStdin);
                 runningProcess = proc;
 
                 try (BufferedReader reader = new BufferedReader(
@@ -310,8 +364,12 @@ public final class ScanSession {
                 Thread.currentThread().interrupt();
                 wasCancelled = true;
             } finally {
-                if (proc != null && proc.isCancelled()) {
-                    proc.cancel();
+                if (proc != null) {
+                    if (proc.isCancelled()) {
+                        proc.cancel();
+                    } else {
+                        proc.closeStdin();
+                    }
                 }
                 runningProcess = null;
                 long durationMs = Math.max(0L, System.currentTimeMillis() - startMs);
@@ -325,9 +383,44 @@ public final class ScanSession {
                             runOutput.toString(),
                             durationMs,
                             wasCancelled);
+                    if (tool == ScanTool.NMAP) {
+                        NmapXmlParser.ScanReport report =
+                                NmapXmlParser.parse(ScanHistoryStore.getLastXmlFile(appContext));
+                        if (report != null) {
+                            latestReport.postValue(report);
+                        }
+                    }
                 }
                 finishScanState(wasCancelled, onFinished);
             }
+        });
+    }
+
+    public void sendInteractiveInput(String text, boolean crlf) {
+        final ProcessUtil.RunningProcess proc = runningProcess;
+        if (proc == null || !scanActive) {
+            return;
+        }
+        final String line = text != null ? text : "";
+        stdinExecutor.execute(() -> {
+            try {
+                proc.sendInput(line, crlf);
+                appendOutput("> " + line + "\n");
+            } catch (IOException e) {
+                appendOutput("Error sending input: " + e.getMessage() + "\n");
+            }
+        });
+    }
+
+    public void sendInteractiveEof() {
+        final ProcessUtil.RunningProcess proc = runningProcess;
+        if (proc == null || !scanActive) {
+            return;
+        }
+        stdinExecutor.execute(() -> {
+            proc.closeStdin();
+            interactiveInputActive.postValue(false);
+            appendOutput("[EOF sent]\n");
         });
     }
 
@@ -338,6 +431,7 @@ public final class ScanSession {
         }
         scanning.postValue(false);
         canceling.postValue(false);
+        interactiveInputActive.postValue(false);
         eventMessageRes.postValue(wasCancelled ? R.string.toast_scan_canceled : R.string.toast_scan_finished);
         if (onFinished != null) {
             onFinished.run();

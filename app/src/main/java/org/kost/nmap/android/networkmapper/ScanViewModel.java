@@ -48,8 +48,24 @@ public class ScanViewModel extends AndroidViewModel {
         return session.hasRoot();
     }
 
+    public LiveData<Boolean> isInteractiveInputActive() {
+        return session.isInteractiveInputActive();
+    }
+
+    public LiveData<NmapXmlParser.ScanReport> getLatestReport() {
+        return session.getLatestReport();
+    }
+
     public boolean isRootAvailable() {
         return session.isRootAvailable();
+    }
+
+    public void sendInteractiveInput(String text, boolean crlf) {
+        session.sendInteractiveInput(text, crlf);
+    }
+
+    public void sendInteractiveEof() {
+        session.sendInteractiveEof();
     }
 
     public void consumeEvent() {

@@ -4,48 +4,77 @@
     tools:context=".MainActivity">
 
     <item
+        android:id="@+id/action_toggle_view_mode"
+        android:icon="@drawable/ic_view_hosts"
+        android:orderInCategory="10"
+        android:title="@string/action_switch_hosts"
+        android:visible="false"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_compact_mode"
+        android:icon="@drawable/ic_compact_collapse"
+        android:orderInCategory="20"
+        android:title="@string/action_compact_enter"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_find"
+        android:orderInCategory="98"
+        android:title="@string/action_find"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_target_lan"
         android:orderInCategory="99"
         android:title="@string/action_target_lan"
         app:showAsAction="never" />
     <item
-        android:id="@+id/action_history"
+        android:id="@+id/action_nse_scripts"
         android:orderInCategory="100"
+        android:title="@string/action_nse_scripts"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_manage_profiles"
+        android:orderInCategory="101"
+        android:title="@string/action_manage_profiles"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_history"
+        android:orderInCategory="102"
         android:title="@string/action_history"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_export"
-        android:orderInCategory="101"
+        android:orderInCategory="103"
         android:title="@string/action_export"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_displayip"
-        android:orderInCategory="102"
+        android:orderInCategory="104"
         android:title="@string/action_displayip"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_copy2clipboard"
-        android:orderInCategory="103"
+        android:orderInCategory="105"
         android:title="@string/action_copy2clipboard"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_share"
-        android:orderInCategory="104"
+        android:orderInCategory="106"
         android:title="@string/action_share"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_clear"
-        android:orderInCategory="105"
+        android:orderInCategory="107"
         android:title="@string/action_clear"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_settings"
-        android:orderInCategory="106"
+        android:orderInCategory="108"
         android:title="@string/action_settings"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_about"
-        android:orderInCategory="107"
+        android:orderInCategory="109"
         android:title="@string/action_about"
         app:showAsAction="never" />
 

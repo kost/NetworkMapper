@@ -3,7 +3,14 @@
 
     <string name="app_name">NetworkMapper</string>
 
+    <string name="action_compact_enter">Compact Mode</string>
+    <string name="action_compact_exit">Show Controls</string>
+    <string name="action_switch_hosts">Switch to Hosts View</string>
+    <string name="action_switch_raw">Switch to Raw Terminal</string>
+    <string name="action_find">Find in Output</string>
     <string name="action_target_lan">Target LAN</string>
+    <string name="action_nse_scripts">NSE Scripts…</string>
+    <string name="action_manage_profiles">Manage Profiles…</string>
     <string name="action_history">Scan History</string>
     <string name="action_export">Export Output…</string>
     <string name="action_settings">Settings</string>
@@ -17,6 +24,51 @@
     <string name="tool_nmap">Nmap</string>
     <string name="tool_nping">Nping</string>
     <string name="tool_ncat">Ncat</string>
+
+    <string name="view_raw">Raw</string>
+    <string name="view_hosts">Hosts</string>
+    <string name="view_hosts_count">Hosts (%1$d)</string>
+    <string name="btn_find">Find</string>
+    <string name="hint_search_output">Find in output or filter hosts…</string>
+    <string name="search_prev_desc">Previous match</string>
+    <string name="search_next_desc">Next match</string>
+    <string name="search_close_desc">Close search</string>
+    <string name="search_prev_symbol" translatable="false">▲</string>
+    <string name="search_next_symbol" translatable="false">▼</string>
+    <string name="search_close_symbol" translatable="false">✕</string>
+    <string name="search_match_count" translatable="false">%1$d/%2$d</string>
+
+    <string name="hosts_empty">Run an Nmap scan to view structured host &amp; port results.</string>
+    <string name="hosts_no_match">No hosts or ports match your filter.</string>
+    <string name="hosts_summary">%1$d up • %2$d open</string>
+    <string name="hosts_summary_elapsed">%1$d up • %2$d open • %3$ss</string>
+    <string name="host_script_line" translatable="false">| %1$s: %2$s</string>
+    <string name="toast_host_copied">Copied %1$s</string>
+
+    <string name="hint_ncat_stdin">Send line to Ncat…</string>
+    <string name="btn_send">Send</string>
+    <string name="btn_eof">EOF</string>
+    <string name="label_crlf">CRLF</string>
+
+    <string name="nse_picker_title">Select NSE Scripts</string>
+    <string name="nse_search_hint">Search scripts or categories…</string>
+    <string name="nse_selected_count">Selected: %1$d</string>
+    <string name="nse_apply">Apply</string>
+    <string name="nse_clear">Clear</string>
+    <string name="nse_not_ready">Nmap data files are still loading.</string>
+    <string name="nse_cat_all">All</string>
+
+    <string name="profiles_title">Custom Profiles</string>
+    <string name="profiles_empty">No custom profiles yet. Tap New Profile to save your favorite flags.</string>
+    <string name="profiles_new">New Profile</string>
+    <string name="profiles_edit">Edit</string>
+    <string name="profiles_delete">Delete</string>
+    <string name="profiles_save">Save</string>
+    <string name="profile_name_hint">Profile name</string>
+    <string name="profile_args_hint">Command flags (e.g. -sT -sV -p 80,443)</string>
+    <string name="profile_root_only">Requires root privileges</string>
+    <string name="profile_name_required">Please enter a profile name</string>
+    <string name="toast_profile_saved">Saved profile %1$s</string>
 
     <string name="label_profile">Profile</string>
     <string name="hint_targets_nmap">Target host, IP, CIDR, or flags</string>
@@ -53,8 +105,11 @@
     <string name="export_title">Export Scan Output</string>
     <string name="export_text_option">Current terminal output (.txt)</string>
     <string name="export_xml_option">Last Nmap scan XML (.xml)</string>
+    <string name="export_nmap_option">Last Nmap scan Normal (.nmap)</string>
+    <string name="export_gnmap_option">Last Nmap scan Grepable (.gnmap)</string>
     <string name="toast_export_empty">Nothing to export yet</string>
     <string name="toast_export_no_xml">Run an Nmap scan first to generate XML output</string>
+    <string name="toast_export_no_all_format">Run an Nmap scan with All formats (-oA) enabled first</string>
     <string name="toast_export_ok">Exported successfully</string>
     <string name="toast_export_error">Export failed: %1$s</string>
 

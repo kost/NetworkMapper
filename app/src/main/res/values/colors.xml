@@ -22,11 +22,18 @@
     <color name="md_theme_onSurfaceVariant">#3F484A</color>
     <color name="md_theme_outline">#6F797A</color>
 
-    <!-- Terminal output pane (crisp light-on-dark console look in light mode too, or high-contrast dark slate) -->
+    <!-- Terminal output pane -->
     <color name="terminal_background">#0F171A</color>
     <color name="terminal_text">#E1F0F3</color>
     <color name="terminal_stroke">#28393E</color>
     <color name="command_preview_text">#3F484A</color>
+
+    <!-- Structured Hosts view colors -->
+    <color name="host_card_background">#FFFFFF</color>
+    <color name="host_card_stroke">#CBD7DA</color>
+    <color name="port_open_text">#047857</color>
+    <color name="port_filtered_text">#B45309</color>
+    <color name="port_closed_text">#64748B</color>
 
     <!-- Adaptive launcher icon background -->
     <color name="ic_launcher_bg">#0D2B33</color>

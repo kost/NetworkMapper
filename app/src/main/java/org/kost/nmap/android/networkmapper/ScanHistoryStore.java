@@ -53,8 +53,33 @@ public final class ScanHistoryStore {
         }
     }
 
+    public static File getLastScanBaseFile(Context context) {
+        return new File(context.getFilesDir(), "last_scan");
+    }
+
     public static File getLastXmlFile(Context context) {
         return new File(context.getFilesDir(), "last_scan.xml");
+    }
+
+    public static File getLastNormalFile(Context context) {
+        return new File(context.getFilesDir(), "last_scan.nmap");
+    }
+
+    public static File getLastGrepableFile(Context context) {
+        return new File(context.getFilesDir(), "last_scan.gnmap");
+    }
+
+    public static void deleteNonXmlLastFiles(Context context) {
+        File nmap = getLastNormalFile(context);
+        if (nmap.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            nmap.delete();
+        }
+        File gnmap = getLastGrepableFile(context);
+        if (gnmap.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            gnmap.delete();
+        }
     }
 
     public static void add(Context context, ScanTool tool, String profileName, String target,

@@ -144,6 +144,25 @@ public class NetUtil {
         return false;
     }
 
+    @SafeVarargs
+    public static boolean hasExplicitOutputOption(List<String>... argLists) {
+        for (List<String> args : argLists) {
+            if (args == null) {
+                continue;
+            }
+            for (String arg : args) {
+                if (arg.startsWith("-oX")
+                        || arg.startsWith("-oA")
+                        || arg.startsWith("-oN")
+                        || arg.startsWith("-oG")
+                        || arg.startsWith("-oS")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * Builds DNS argv tokens for Nmap on Android (which has no /etc/resolv.conf).
      * Uses active network DNS servers via --dns-servers for fast parallel mass_dns,
