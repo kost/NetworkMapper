@@ -1,0 +1,7 @@
+NetworkMapper is an Android frontend for Nmap. See which devices are on your network and which services they offer. Browse the results by host or search the original text output.
+
+Save frequently used settings as profiles, revisit previous results in your history, and export or share reports.
+
+The app includes Nmap, Ncat, Nping and their data files. No separate download or terminal app is required. Some features require root access.
+
+Only use NetworkMapper on networks you own or have permission to assess.
