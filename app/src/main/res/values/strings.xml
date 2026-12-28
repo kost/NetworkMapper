@@ -114,6 +114,7 @@
 
     <string name="export_title">Export Scan Output</string>
     <string name="export_text_option">Current terminal output (.txt)</string>
+    <string name="export_all_zip_option">All Nmap formats (.zip: .xml, .nmap, .gnmap)</string>
     <string name="export_xml_option">Last Nmap scan XML (.xml)</string>
     <string name="export_nmap_option">Last Nmap scan Normal (.nmap)</string>
     <string name="export_gnmap_option">Last Nmap scan Grepable (.gnmap)</string>

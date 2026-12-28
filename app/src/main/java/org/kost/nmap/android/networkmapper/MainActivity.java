@@ -161,6 +161,10 @@ public class MainActivity extends AppCompatActivity {
             registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
                     uri -> writeFileExport(uri, ScanHistoryStore.getLastGrepableFile(this)));
 
+    private final ActivityResultLauncher<String> exportAllZipLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"),
+                    this::writeAllFormatsZipExport);
+
     private final ActivityResultLauncher<String> exportGraphPngLauncher =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("image/png"),
                     this::writeGraphPngExport);
@@ -1171,6 +1175,10 @@ public class MainActivity extends AppCompatActivity {
         List<String> optionKinds = new ArrayList<>();
         optionList.add(getString(R.string.export_text_option));
         optionKinds.add("txt");
+        if (showAllFormats) {
+            optionList.add(getString(R.string.export_all_zip_option));
+            optionKinds.add("zip");
+        }
         optionList.add(getString(R.string.export_xml_option));
         optionKinds.add("xml");
         if (showAllFormats) {
@@ -1194,6 +1202,12 @@ public class MainActivity extends AppCompatActivity {
                             return;
                         }
                         exportTextLauncher.launch("networkmapper-" + stamp + ".txt");
+                    } else if ("zip".equals(kind)) {
+                        if (!ScanHistoryStore.hasAllFormatsOutput(this)) {
+                            Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        exportAllZipLauncher.launch("nmap-scan-" + stamp + ".zip");
                     } else if ("xml".equals(kind)) {
                         File xmlFile = ScanHistoryStore.getLastXmlFile(this);
                         if (!xmlFile.isFile() || xmlFile.length() == 0) {
@@ -1227,6 +1241,25 @@ public class MainActivity extends AppCompatActivity {
                     }
                 })
                 .show();
+    }
+
+    private void writeAllFormatsZipExport(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new IOException("Unable to open destination");
+            }
+            int count = ScanHistoryStore.writeAllFormatsZip(this, out);
+            if (count == 0) {
+                Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, R.string.toast_export_ok, Toast.LENGTH_SHORT).show();
+            }
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.toast_export_error, e.getMessage()), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void writeGraphPngExport(Uri uri) {

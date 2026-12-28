@@ -10,6 +10,8 @@ import org.junit.runner.RunWith;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -18,7 +20,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -269,6 +275,29 @@ public class BundledNmapInstrumentedTest {
             //noinspection ResultOfMethodCallIgnored
             gnmapFile.delete();
         }
+
+        // Also test ScanHistoryStore.writeAllFormatsZip end-to-end with real -oA output
+        File lastBase = ScanHistoryStore.getLastScanBaseFile(ctx);
+        runAndCollect(Arrays.asList(
+                ScanTool.NMAP.getBinaryPath(ctx),
+                "--datadir", dataDir.getAbsolutePath(),
+                "-oA", lastBase.getAbsolutePath(),
+                "-n", "-sT", "-p", "1", "127.0.0.1"
+        ));
+        assertTrue(ScanHistoryStore.hasAllFormatsOutput(ctx));
+        ByteArrayOutputStream zipBytes = new ByteArrayOutputStream();
+        int count = ScanHistoryStore.writeAllFormatsZip(ctx, zipBytes);
+        assertEquals(3, count);
+        Set<String> names = new HashSet<>();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes.toByteArray()))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                names.add(entry.getName());
+            }
+        }
+        assertTrue(names.contains("nmap-scan.xml"));
+        assertTrue(names.contains("nmap-scan.nmap"));
+        assertTrue(names.contains("nmap-scan.gnmap"));
     }
 
     private String runAndCollect(List<String> argv) throws Exception {

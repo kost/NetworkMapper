@@ -12,10 +12,13 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Persists recent scan runs in private internal storage (filesDir/scan_history.json).
@@ -80,6 +83,56 @@ public final class ScanHistoryStore {
             //noinspection ResultOfMethodCallIgnored
             gnmap.delete();
         }
+    }
+
+    public static boolean hasAllFormatsOutput(Context context) {
+        return isNonEmptyFile(getLastXmlFile(context))
+                && isNonEmptyFile(getLastNormalFile(context))
+                && isNonEmptyFile(getLastGrepableFile(context));
+    }
+
+    /**
+     * Packages the last -oA Nmap output files (.xml, .nmap, .gnmap) into a ZIP stream.
+     *
+     * @return number of files written to the archive
+     */
+    public static int writeAllFormatsZip(Context context, OutputStream dest) throws IOException {
+        File[] files = new File[]{
+                getLastXmlFile(context),
+                getLastNormalFile(context),
+                getLastGrepableFile(context)
+        };
+        String[] entryNames = new String[]{
+                "nmap-scan.xml",
+                "nmap-scan.nmap",
+                "nmap-scan.gnmap"
+        };
+        int count = 0;
+        byte[] buf = new byte[8192];
+        try (ZipOutputStream zos = new ZipOutputStream(dest)) {
+            for (int i = 0; i < files.length; i++) {
+                File f = files[i];
+                if (!isNonEmptyFile(f)) {
+                    continue;
+                }
+                zos.putNextEntry(new ZipEntry(entryNames[i]));
+                try (FileInputStream in = new FileInputStream(f)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        zos.write(buf, 0, n);
+                    }
+                }
+                zos.closeEntry();
+                count++;
+            }
+            zos.finish();
+            zos.flush();
+        }
+        return count;
+    }
+
+    private static boolean isNonEmptyFile(File f) {
+        return f != null && f.isFile() && f.length() > 0;
     }
 
     public static void add(Context context, ScanTool tool, String profileName, String target,
