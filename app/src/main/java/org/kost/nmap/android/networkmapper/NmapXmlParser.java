@@ -74,6 +74,20 @@ public final class NmapXmlParser {
         }
     }
 
+    public static final class TraceHop {
+        public final int ttl;
+        public final String ip;
+        public final String host;
+        public final Double rttMs;
+
+        public TraceHop(int ttl, String ip, String host, Double rttMs) {
+            this.ttl = ttl;
+            this.ip = ip != null ? ip : "";
+            this.host = host != null ? host : "";
+            this.rttMs = rttMs;
+        }
+    }
+
     public static final class HostResult {
         public final String ip;
         public final String mac;
@@ -85,11 +99,22 @@ public final class NmapXmlParser {
         public final String extraPortsSummary;
         public final List<PortResult> ports;
         public final List<ScriptResult> hostScripts;
+        public final Integer distance;
+        public final List<TraceHop> traceHops;
 
         public HostResult(String ip, String mac, String vendor, List<String> hostnames,
                           String state, Double latencyMs, String osGuess,
                           String extraPortsSummary, List<PortResult> ports,
                           List<ScriptResult> hostScripts) {
+            this(ip, mac, vendor, hostnames, state, latencyMs, osGuess,
+                    extraPortsSummary, ports, hostScripts, null, null);
+        }
+
+        public HostResult(String ip, String mac, String vendor, List<String> hostnames,
+                          String state, Double latencyMs, String osGuess,
+                          String extraPortsSummary, List<PortResult> ports,
+                          List<ScriptResult> hostScripts, Integer distance,
+                          List<TraceHop> traceHops) {
             this.ip = ip != null ? ip : "";
             this.mac = mac != null ? mac : "";
             this.vendor = vendor != null ? vendor : "";
@@ -100,6 +125,8 @@ public final class NmapXmlParser {
             this.extraPortsSummary = extraPortsSummary != null ? extraPortsSummary : "";
             this.ports = ports != null ? Collections.unmodifiableList(ports) : Collections.emptyList();
             this.hostScripts = hostScripts != null ? Collections.unmodifiableList(hostScripts) : Collections.emptyList();
+            this.distance = distance;
+            this.traceHops = traceHops != null ? Collections.unmodifiableList(traceHops) : Collections.emptyList();
         }
 
         public String getDisplayTitle() {
@@ -171,6 +198,15 @@ public final class NmapXmlParser {
                 total += h.getOpenPortCount();
             }
             return total;
+        }
+
+        public boolean hasTracerouteData() {
+            for (HostResult h : hosts) {
+                if (!h.traceHops.isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -331,8 +367,42 @@ public final class NmapXmlParser {
             }
         }
 
+        Integer distance = null;
+        Element distanceEl = firstChildElement(hostEl, "distance");
+        if (distanceEl != null) {
+            String val = distanceEl.getAttribute("value");
+            if (!val.isEmpty()) {
+                int parsed = parseIntSafe(val, -1);
+                if (parsed >= 0) {
+                    distance = parsed;
+                }
+            }
+        }
+
+        List<TraceHop> traceHops = new ArrayList<>();
+        Element traceEl = firstChildElement(hostEl, "trace");
+        if (traceEl != null) {
+            for (Element hopEl : directChildElements(traceEl, "hop")) {
+                int ttl = parseIntSafe(hopEl.getAttribute("ttl"), 0);
+                String hopIp = hopEl.getAttribute("ipaddr");
+                String hopHost = hopEl.getAttribute("host");
+                Double hopRtt = null;
+                String rttStr = hopEl.getAttribute("rtt");
+                if (!rttStr.isEmpty()) {
+                    try {
+                        hopRtt = Double.parseDouble(rttStr);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (ttl > 0 && !hopIp.isEmpty()) {
+                    traceHops.add(new TraceHop(ttl, hopIp, hopHost, hopRtt));
+                }
+            }
+            traceHops.sort((a, b) -> Integer.compare(a.ttl, b.ttl));
+        }
+
         return new HostResult(ip, mac, vendor, hostnames, state, latencyMs,
-                osGuess, extraPorts.toString(), ports, hostScripts);
+                osGuess, extraPorts.toString(), ports, hostScripts, distance, traceHops);
     }
 
     private static PortResult parsePort(Element portEl) {

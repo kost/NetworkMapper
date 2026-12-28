@@ -34,4 +34,19 @@
     <color name="port_open_text">#6EE7B7</color>
     <color name="port_filtered_text">#FCD34D</color>
     <color name="port_closed_text">#94A3B8</color>
+
+    <!-- Graph view colors (Dark) -->
+    <color name="graph_background">#0A1114</color>
+    <color name="graph_ring">#1B2B30</color>
+    <color name="graph_edge">#385159</color>
+    <color name="graph_edge_highlight">#4FD8EB</color>
+    <color name="graph_label">#E2F1F5</color>
+    <color name="graph_sublabel">#8DA5AC</color>
+    <color name="graph_node_local">#4FD8EB</color>
+    <color name="graph_node_low">#34D399</color>
+    <color name="graph_node_med">#FBBF24</color>
+    <color name="graph_node_high">#F87171</color>
+    <color name="graph_node_neutral">#94A3B8</color>
+    <color name="graph_node_service">#60A5FA</color>
+    <color name="graph_node_subnet">#22D3EE</color>
 </resources>

@@ -6,6 +6,7 @@
     <string name="action_compact_enter">Compact Mode</string>
     <string name="action_compact_exit">Show Controls</string>
     <string name="action_switch_hosts">Switch to Hosts View</string>
+    <string name="action_switch_graph">Switch to Graph View</string>
     <string name="action_switch_raw">Switch to Raw Terminal</string>
     <string name="action_find">Find in Output</string>
     <string name="action_target_lan">Target LAN</string>
@@ -28,6 +29,15 @@
     <string name="view_raw">Raw</string>
     <string name="view_hosts">Hosts</string>
     <string name="view_hosts_count">Hosts (%1$d)</string>
+    <string name="view_graph">Graph</string>
+    <string name="graph_lens_topology">Topology</string>
+    <string name="graph_lens_services">Services</string>
+    <string name="graph_fit">Fit</string>
+    <string name="graph_empty">Run an Nmap scan to explore the network graph.</string>
+    <string name="graph_inspector_copy">Copy</string>
+    <string name="graph_inspector_focus">Focus</string>
+    <string name="graph_inspector_hosts">Hosts</string>
+    <string name="graph_inspector_close_desc">Close inspector</string>
     <string name="btn_find">Find</string>
     <string name="hint_search_output">Find in output or filter hosts…</string>
     <string name="search_prev_desc">Previous match</string>
@@ -107,8 +117,10 @@
     <string name="export_xml_option">Last Nmap scan XML (.xml)</string>
     <string name="export_nmap_option">Last Nmap scan Normal (.nmap)</string>
     <string name="export_gnmap_option">Last Nmap scan Grepable (.gnmap)</string>
+    <string name="export_graph_png_option">Network graph image (.png)</string>
     <string name="toast_export_empty">Nothing to export yet</string>
     <string name="toast_export_no_xml">Run an Nmap scan first to generate XML output</string>
+    <string name="toast_export_no_graph">Run an Nmap scan first to generate a graph</string>
     <string name="toast_export_no_all_format">Run an Nmap scan with All formats (-oA) enabled first</string>
     <string name="toast_export_ok">Exported successfully</string>
     <string name="toast_export_error">Export failed: %1$s</string>

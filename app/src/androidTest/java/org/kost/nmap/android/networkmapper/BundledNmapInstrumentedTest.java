@@ -256,7 +256,11 @@ public class BundledNmapInstrumentedTest {
             assertTrue("Missing .xml from -oA", xmlFile.isFile() && xmlFile.length() > 0);
             assertTrue("Missing .nmap from -oA", nmapFile.isFile() && nmapFile.length() > 0);
             assertTrue("Missing .gnmap from -oA", gnmapFile.isFile() && gnmapFile.length() > 0);
-            assertNotNull("Expected valid XML from -oA", NmapXmlParser.parse(xmlFile));
+            NmapXmlParser.ScanReport parsed = NmapXmlParser.parse(xmlFile);
+            assertNotNull("Expected valid XML from -oA", parsed);
+            GraphModelBuilder.GraphModel topo = GraphModelBuilder.build(parsed, GraphModelBuilder.Mode.TOPOLOGY);
+            assertNotNull("Expected Topology graph model", topo);
+            assertFalse(topo.nodes.isEmpty());
         } finally {
             //noinspection ResultOfMethodCallIgnored
             xmlFile.delete();

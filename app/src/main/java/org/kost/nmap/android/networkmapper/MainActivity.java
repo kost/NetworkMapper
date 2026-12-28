@@ -9,6 +9,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -72,11 +73,16 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_TOOL = "selectedTool";
     private static final String STATE_PROFILE_INDEX = "selectedProfileIndex";
     private static final String STATE_NOTIF_REQUESTED = "notifPermRequested";
-    private static final String STATE_SHOW_HOSTS = "showingHostsView";
+    private static final String STATE_OUTPUT_VIEW_MODE = "outputViewMode";
+    private static final String STATE_GRAPH_MODE = "graphMode";
     private static final String STATE_SEARCH_OPEN = "searchBarOpen";
     private static final String STATE_SEARCH_QUERY = "searchQuery";
     private static final String STATE_COMPACT_MODE = "compactMode";
     private static final String STATE_LAST_ORIENTATION = "lastOrientation";
+
+    private static final int VIEW_RAW = 0;
+    private static final int VIEW_HOSTS = 1;
+    private static final int VIEW_GRAPH = 2;
 
     private MaterialToolbar toolbar;
     private LinearLayout targetRow;
@@ -90,6 +96,18 @@ public class MainActivity extends AppCompatActivity {
     private View rawOutputCard;
     private ScrollView hostsScrollView;
     private LinearLayout hostsContainer;
+    private View graphOutputCard;
+    private NetworkGraphView networkGraphView;
+    private MaterialButtonToggleGroup graphLensGroup;
+    private View btnGraphFit;
+    private TextView graphSubtitle;
+    private View graphInspectorCard;
+    private TextView graphInspectorTitle;
+    private TextView graphInspectorDetails;
+    private View btnInspectorClose;
+    private View btnInspectorCopy;
+    private View btnInspectorFocus;
+    private View btnInspectorHosts;
     private MaterialButtonToggleGroup toolToggleGroup;
     private MaterialButtonToggleGroup outputModeGroup;
     private MaterialButton btnViewHosts;
@@ -115,7 +133,9 @@ public class MainActivity extends AppCompatActivity {
     private int selectedProfileIndex = 0;
     private boolean notificationPermissionRequested;
     private boolean autoScroll = true;
-    private boolean showingHostsView = false;
+    private int outputViewMode = VIEW_RAW;
+    private GraphModelBuilder.Mode graphMode = GraphModelBuilder.Mode.TOPOLOGY;
+    private GraphModelBuilder.GraphNode inspectedNode;
     private boolean searchBarOpen = false;
     private boolean compactMode = false;
     private boolean lastAutoCompactLandscape = true;
@@ -140,6 +160,10 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<String> exportGrepableLauncher =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"),
                     uri -> writeFileExport(uri, ScanHistoryStore.getLastGrepableFile(this)));
+
+    private final ActivityResultLauncher<String> exportGraphPngLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("image/png"),
+                    this::writeGraphPngExport);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -181,6 +205,18 @@ public class MainActivity extends AppCompatActivity {
         rawOutputCard = findViewById(R.id.rawOutputCard);
         hostsScrollView = findViewById(R.id.hostsScrollView);
         hostsContainer = findViewById(R.id.hostsContainer);
+        graphOutputCard = findViewById(R.id.graphOutputCard);
+        networkGraphView = findViewById(R.id.networkGraphView);
+        graphLensGroup = findViewById(R.id.graphLensGroup);
+        btnGraphFit = findViewById(R.id.btnGraphFit);
+        graphSubtitle = findViewById(R.id.graphSubtitle);
+        graphInspectorCard = findViewById(R.id.graphInspectorCard);
+        graphInspectorTitle = findViewById(R.id.graphInspectorTitle);
+        graphInspectorDetails = findViewById(R.id.graphInspectorDetails);
+        btnInspectorClose = findViewById(R.id.btnInspectorClose);
+        btnInspectorCopy = findViewById(R.id.btnInspectorCopy);
+        btnInspectorFocus = findViewById(R.id.btnInspectorFocus);
+        btnInspectorHosts = findViewById(R.id.btnInspectorHosts);
         toolToggleGroup = findViewById(R.id.toolToggleGroup);
         outputModeGroup = findViewById(R.id.outputModeGroup);
         btnViewHosts = findViewById(R.id.btnViewHosts);
@@ -208,7 +244,13 @@ public class MainActivity extends AppCompatActivity {
             selectedTool = ScanTool.fromName(savedInstanceState.getString(STATE_TOOL, ScanTool.NMAP.name()));
             selectedProfileIndex = clampProfileIndex(selectedTool, savedInstanceState.getInt(STATE_PROFILE_INDEX, 0));
             notificationPermissionRequested = savedInstanceState.getBoolean(STATE_NOTIF_REQUESTED, false);
-            showingHostsView = savedInstanceState.getBoolean(STATE_SHOW_HOSTS, false);
+            outputViewMode = savedInstanceState.getInt(STATE_OUTPUT_VIEW_MODE, VIEW_RAW);
+            String gm = savedInstanceState.getString(STATE_GRAPH_MODE, GraphModelBuilder.Mode.TOPOLOGY.name());
+            try {
+                graphMode = GraphModelBuilder.Mode.valueOf(gm);
+            } catch (IllegalArgumentException ignored) {
+                graphMode = GraphModelBuilder.Mode.TOPOLOGY;
+            }
             searchBarOpen = savedInstanceState.getBoolean(STATE_SEARCH_OPEN, false);
             currentSearchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY, "");
             int savedOrientation = savedInstanceState.getInt(STATE_LAST_ORIENTATION, currentOrientation);
@@ -222,6 +264,7 @@ public class MainActivity extends AppCompatActivity {
         applyTerminalFontSize();
         setupInputs();
         setupOutputModeAndSearch();
+        setupGraphControls();
         setupNcatInputBar();
         setupAutoScroll();
         observeViewModel();
@@ -254,7 +297,8 @@ public class MainActivity extends AppCompatActivity {
         outState.putString(STATE_TOOL, selectedTool.name());
         outState.putInt(STATE_PROFILE_INDEX, selectedProfileIndex);
         outState.putBoolean(STATE_NOTIF_REQUESTED, notificationPermissionRequested);
-        outState.putBoolean(STATE_SHOW_HOSTS, showingHostsView);
+        outState.putInt(STATE_OUTPUT_VIEW_MODE, outputViewMode);
+        outState.putString(STATE_GRAPH_MODE, graphMode.name());
         outState.putBoolean(STATE_SEARCH_OPEN, searchBarOpen);
         outState.putString(STATE_SEARCH_QUERY, currentSearchQuery);
         outState.putBoolean(STATE_COMPACT_MODE, compactMode);
@@ -446,15 +490,16 @@ public class MainActivity extends AppCompatActivity {
             if (!isChecked) {
                 return;
             }
-            boolean nextHosts = (checkedId == R.id.btnViewHosts);
-            if (nextHosts != showingHostsView) {
-                showingHostsView = nextHosts;
-                syncOutputModeAndSearchUi();
-                if (showingHostsView) {
-                    renderHostsView();
-                } else {
-                    renderRawOutput(false);
-                }
+            int nextMode;
+            if (checkedId == R.id.btnViewHosts) {
+                nextMode = VIEW_HOSTS;
+            } else if (checkedId == R.id.btnViewGraph) {
+                nextMode = VIEW_GRAPH;
+            } else {
+                nextMode = VIEW_RAW;
+            }
+            if (nextMode != outputViewMode) {
+                setOutputViewMode(nextMode);
             }
         });
 
@@ -491,8 +536,10 @@ public class MainActivity extends AppCompatActivity {
                 if (!nextQuery.equals(currentSearchQuery)) {
                     currentSearchQuery = nextQuery;
                     activeMatchIndex = 0;
-                    if (showingHostsView) {
+                    if (outputViewMode == VIEW_HOSTS) {
                         renderHostsView();
+                    } else if (outputViewMode == VIEW_GRAPH) {
+                        networkGraphView.setSearchQuery(currentSearchQuery);
                     } else {
                         renderRawOutput(!currentSearchQuery.isEmpty());
                     }
@@ -502,7 +549,7 @@ public class MainActivity extends AppCompatActivity {
 
         searchInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                if (!showingHostsView) {
+                if (outputViewMode == VIEW_RAW) {
                     navigateSearchMatch(1);
                 }
                 hideKeyboardFrom(searchInput);
@@ -512,16 +559,36 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void setOutputViewMode(int nextMode) {
+        outputViewMode = nextMode;
+        syncOutputModeAndSearchUi();
+        if (outputViewMode == VIEW_HOSTS) {
+            renderHostsView();
+        } else if (outputViewMode == VIEW_GRAPH) {
+            renderGraphView();
+        } else {
+            renderRawOutput(false);
+        }
+    }
+
     private void syncOutputModeAndSearchUi() {
-        int desiredBtn = showingHostsView ? R.id.btnViewHosts : R.id.btnViewRaw;
+        int desiredBtn;
+        if (outputViewMode == VIEW_HOSTS) {
+            desiredBtn = R.id.btnViewHosts;
+        } else if (outputViewMode == VIEW_GRAPH) {
+            desiredBtn = R.id.btnViewGraph;
+        } else {
+            desiredBtn = R.id.btnViewRaw;
+        }
         if (outputModeGroup.getCheckedButtonId() != desiredBtn) {
             outputModeGroup.check(desiredBtn);
         }
-        rawOutputCard.setVisibility(showingHostsView ? View.GONE : View.VISIBLE);
-        hostsScrollView.setVisibility(showingHostsView ? View.VISIBLE : View.GONE);
+        rawOutputCard.setVisibility(outputViewMode == VIEW_RAW ? View.VISIBLE : View.GONE);
+        hostsScrollView.setVisibility(outputViewMode == VIEW_HOSTS ? View.VISIBLE : View.GONE);
+        graphOutputCard.setVisibility(outputViewMode == VIEW_GRAPH ? View.VISIBLE : View.GONE);
         searchBar.setVisibility(searchBarOpen ? View.VISIBLE : View.GONE);
 
-        int rawNavVisibility = showingHostsView ? View.GONE : View.VISIBLE;
+        int rawNavVisibility = (outputViewMode == VIEW_RAW) ? View.VISIBLE : View.GONE;
         searchCount.setVisibility(rawNavVisibility);
         btnSearchPrev.setVisibility(rawNavVisibility);
         btnSearchNext.setVisibility(rawNavVisibility);
@@ -544,6 +611,164 @@ public class MainActivity extends AppCompatActivity {
         syncOutputModeAndSearchUi();
         renderRawOutput(false);
         renderHostsView();
+        networkGraphView.setSearchQuery("");
+    }
+
+    private void setupGraphControls() {
+        int desiredLens = (graphMode == GraphModelBuilder.Mode.SERVICES)
+                ? R.id.btnGraphServices : R.id.btnGraphTopology;
+        if (graphLensGroup.getCheckedButtonId() != desiredLens) {
+            graphLensGroup.check(desiredLens);
+        }
+
+        graphLensGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                return;
+            }
+            GraphModelBuilder.Mode next = (checkedId == R.id.btnGraphServices)
+                    ? GraphModelBuilder.Mode.SERVICES : GraphModelBuilder.Mode.TOPOLOGY;
+            if (next != graphMode) {
+                graphMode = next;
+                renderGraphView();
+            }
+        });
+
+        btnGraphFit.setOnClickListener(v -> networkGraphView.fitToScreen(true));
+
+        networkGraphView.setOnNodeSelectedListener(this::showGraphInspector);
+
+        btnInspectorClose.setOnClickListener(v -> {
+            inspectedNode = null;
+            graphInspectorCard.setVisibility(View.GONE);
+            networkGraphView.clearSelection();
+        });
+
+        btnInspectorCopy.setOnClickListener(v -> {
+            if (inspectedNode == null) {
+                return;
+            }
+            String copyText = (inspectedNode.hostRef != null && !inspectedNode.hostRef.ip.isEmpty())
+                    ? inspectedNode.hostRef.ip
+                    : inspectedNode.label;
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && !copyText.isEmpty()) {
+                cm.setPrimaryClip(ClipData.newPlainText("Graph node", copyText));
+                Toast.makeText(this, getString(R.string.toast_host_copied, copyText), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        btnInspectorFocus.setOnClickListener(v -> {
+            if (inspectedNode != null) {
+                networkGraphView.focusOnNode(inspectedNode.id);
+            }
+        });
+
+        btnInspectorHosts.setOnClickListener(v -> {
+            if (inspectedNode == null) {
+                return;
+            }
+            String filterQuery = "";
+            if (inspectedNode.hostRef != null && !inspectedNode.hostRef.ip.isEmpty()) {
+                filterQuery = inspectedNode.hostRef.ip;
+            } else if (inspectedNode.portRef != null) {
+                filterQuery = String.valueOf(inspectedNode.portRef.portId);
+            } else if (inspectedNode.type == GraphModelBuilder.NodeType.SUBNET) {
+                filterQuery = inspectedNode.label.replace(".0/24", ".");
+            }
+            if (!filterQuery.isEmpty()) {
+                currentSearchQuery = filterQuery;
+                searchBarOpen = true;
+            }
+            setOutputViewMode(VIEW_HOSTS);
+        });
+    }
+
+    private void renderGraphView() {
+        inspectedNode = null;
+        graphInspectorCard.setVisibility(View.GONE);
+        GraphModelBuilder.GraphModel model = GraphModelBuilder.build(latestReport, graphMode);
+        networkGraphView.setGraphModel(model);
+        networkGraphView.setSearchQuery(currentSearchQuery);
+        graphSubtitle.setText(model != null ? model.subtitle : "");
+    }
+
+    private void showGraphInspector(GraphModelBuilder.GraphNode node) {
+        inspectedNode = node;
+        if (node == null) {
+            graphInspectorCard.setVisibility(View.GONE);
+            return;
+        }
+        String title = node.hostRef != null ? node.hostRef.getDisplayTitle()
+                : (node.sublabel.isEmpty() ? node.label : node.label + " • " + node.sublabel);
+        graphInspectorTitle.setText(title);
+
+        StringBuilder details = new StringBuilder();
+        if (node.hostRef != null) {
+            NmapXmlParser.HostResult h = node.hostRef;
+            details.append("Open: ").append(h.getOpenPortCount());
+            if (h.latencyMs != null) {
+                details.append(" • ").append(String.format(Locale.US, "%.2f ms", h.latencyMs));
+            }
+            if (h.distance != null) {
+                details.append(" • ").append(h.distance).append(" hop(s)");
+            }
+            if (!h.mac.isEmpty()) {
+                details.append("\nMAC: ").append(h.mac);
+                if (!h.vendor.isEmpty()) {
+                    details.append(" (").append(h.vendor).append(")");
+                }
+            }
+            if (!h.osGuess.isEmpty()) {
+                details.append("\nOS: ").append(h.osGuess);
+            }
+            StringBuilder openList = new StringBuilder();
+            int shown = 0;
+            for (NmapXmlParser.PortResult p : h.ports) {
+                if (p.isOpen()) {
+                    if (shown > 0) openList.append(", ");
+                    openList.append(p.portId).append('/').append(p.serviceName.isEmpty() ? p.protocol : p.serviceName);
+                    shown++;
+                    if (shown >= 6) {
+                        if (h.getOpenPortCount() > shown) {
+                            openList.append(" +").append(h.getOpenPortCount() - shown);
+                        }
+                        break;
+                    }
+                }
+            }
+            if (openList.length() > 0) {
+                details.append("\nPorts: ").append(openList);
+            }
+        } else if (node.type == GraphModelBuilder.NodeType.SERVICE) {
+            if (node.portRef != null && !node.portRef.serviceDetail.isEmpty()) {
+                details.append(node.portRef.serviceDetail).append("\n");
+            }
+            if (!node.relatedHosts.isEmpty()) {
+                details.append("Exposed on ").append(node.relatedHosts.size()).append(" host(s): ");
+                for (int i = 0; i < Math.min(4, node.relatedHosts.size()); i++) {
+                    if (i > 0) details.append(", ");
+                    details.append(node.relatedHosts.get(i).ip);
+                }
+                if (node.relatedHosts.size() > 4) {
+                    details.append(" +").append(node.relatedHosts.size() - 4);
+                }
+            }
+        } else if (node.type == GraphModelBuilder.NodeType.SUBNET) {
+            details.append(node.relatedHosts.size()).append(" host(s) in subnet");
+        } else if (node.type == GraphModelBuilder.NodeType.ROUTER) {
+            details.append("Intermediate traceroute hop");
+        } else if (node.type == GraphModelBuilder.NodeType.LOCAL) {
+            details.append("Scanner origin (this Android device)");
+        } else {
+            details.append(node.sublabel);
+        }
+
+        graphInspectorDetails.setText(details.toString());
+        boolean canOpenHosts = node.hostRef != null
+                || node.portRef != null
+                || node.type == GraphModelBuilder.NodeType.SUBNET;
+        btnInspectorHosts.setVisibility(canOpenHosts ? View.VISIBLE : View.GONE);
+        graphInspectorCard.setVisibility(View.VISIBLE);
     }
 
     private void navigateSearchMatch(int delta) {
@@ -662,6 +887,7 @@ public class MainActivity extends AppCompatActivity {
                 btnViewHosts.setText(R.string.view_hosts);
             }
             renderHostsView();
+            renderGraphView();
         });
 
         viewModel.isInteractiveInputActive().observe(this, active -> {
@@ -805,9 +1031,8 @@ public class MainActivity extends AppCompatActivity {
         hideKeyboard();
         requestNotificationPermissionIfNeeded();
         autoScroll = true;
-        if (selectedTool != ScanTool.NMAP && showingHostsView) {
-            showingHostsView = false;
-            syncOutputModeAndSearchUi();
+        if (selectedTool != ScanTool.NMAP && outputViewMode != VIEW_RAW) {
+            setOutputViewMode(VIEW_RAW);
         }
 
         File dataDir = NmapBinUtil.getDataDir(this);
@@ -943,48 +1168,88 @@ public class MainActivity extends AppCompatActivity {
                 || ScanHistoryStore.getLastGrepableFile(this).isFile();
 
         List<String> optionList = new ArrayList<>();
+        List<String> optionKinds = new ArrayList<>();
         optionList.add(getString(R.string.export_text_option));
+        optionKinds.add("txt");
         optionList.add(getString(R.string.export_xml_option));
+        optionKinds.add("xml");
         if (showAllFormats) {
             optionList.add(getString(R.string.export_nmap_option));
+            optionKinds.add("nmap");
             optionList.add(getString(R.string.export_gnmap_option));
+            optionKinds.add("gnmap");
         }
+        optionList.add(getString(R.string.export_graph_png_option));
+        optionKinds.add("png");
         String[] options = optionList.toArray(new String[0]);
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.export_title)
                 .setItems(options, (dialog, which) -> {
                     String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-                    if (which == 0) {
+                    String kind = optionKinds.get(which);
+                    if ("txt".equals(kind)) {
                         if (lastRawOutput.isEmpty()) {
                             Toast.makeText(this, R.string.toast_export_empty, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportTextLauncher.launch("networkmapper-" + stamp + ".txt");
-                    } else if (which == 1) {
+                    } else if ("xml".equals(kind)) {
                         File xmlFile = ScanHistoryStore.getLastXmlFile(this);
                         if (!xmlFile.isFile() || xmlFile.length() == 0) {
                             Toast.makeText(this, R.string.toast_export_no_xml, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportXmlLauncher.launch("nmap-scan-" + stamp + ".xml");
-                    } else if (which == 2) {
+                    } else if ("nmap".equals(kind)) {
                         File nmapFile = ScanHistoryStore.getLastNormalFile(this);
                         if (!nmapFile.isFile() || nmapFile.length() == 0) {
                             Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportNormalLauncher.launch("nmap-scan-" + stamp + ".nmap");
-                    } else if (which == 3) {
+                    } else if ("gnmap".equals(kind)) {
                         File gnmapFile = ScanHistoryStore.getLastGrepableFile(this);
                         if (!gnmapFile.isFile() || gnmapFile.length() == 0) {
                             Toast.makeText(this, R.string.toast_export_no_all_format, Toast.LENGTH_SHORT).show();
                             return;
                         }
                         exportGrepableLauncher.launch("nmap-scan-" + stamp + ".gnmap");
+                    } else if ("png".equals(kind)) {
+                        if (latestReport == null || latestReport.hosts.isEmpty()) {
+                            Toast.makeText(this, R.string.toast_export_no_graph, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (networkGraphView.getGraphModel() == null) {
+                            renderGraphView();
+                        }
+                        exportGraphPngLauncher.launch("networkmapper-graph-" + stamp + ".png");
                     }
                 })
                 .show();
+    }
+
+    private void writeGraphPngExport(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        Bitmap bmp = networkGraphView.renderToBitmap(1600);
+        if (bmp == null) {
+            Toast.makeText(this, R.string.toast_export_no_graph, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) {
+                throw new IOException("Unable to open destination");
+            }
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            out.flush();
+            Toast.makeText(this, R.string.toast_export_ok, Toast.LENGTH_SHORT).show();
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.toast_export_error, e.getMessage()), Toast.LENGTH_LONG).show();
+        } finally {
+            bmp.recycle();
+        }
     }
 
     private void writeTextExport(Uri uri) {
@@ -1040,8 +1305,16 @@ public class MainActivity extends AppCompatActivity {
         MenuItem viewModeItem = menu.findItem(R.id.action_toggle_view_mode);
         if (viewModeItem != null) {
             viewModeItem.setVisible(compactMode);
-            viewModeItem.setIcon(showingHostsView ? R.drawable.ic_view_terminal : R.drawable.ic_view_hosts);
-            viewModeItem.setTitle(showingHostsView ? R.string.action_switch_raw : R.string.action_switch_hosts);
+            if (outputViewMode == VIEW_RAW) {
+                viewModeItem.setIcon(R.drawable.ic_view_hosts);
+                viewModeItem.setTitle(R.string.action_switch_hosts);
+            } else if (outputViewMode == VIEW_HOSTS) {
+                viewModeItem.setIcon(R.drawable.ic_view_graph);
+                viewModeItem.setTitle(R.string.action_switch_graph);
+            } else {
+                viewModeItem.setIcon(R.drawable.ic_view_terminal);
+                viewModeItem.setTitle(R.string.action_switch_raw);
+            }
         }
         return super.onPrepareOptionsMenu(menu);
     }
@@ -1054,13 +1327,8 @@ public class MainActivity extends AppCompatActivity {
             toggleCompactMode();
             return true;
         } else if (id == R.id.action_toggle_view_mode) {
-            showingHostsView = !showingHostsView;
-            syncOutputModeAndSearchUi();
-            if (showingHostsView) {
-                renderHostsView();
-            } else {
-                renderRawOutput(false);
-            }
+            int nextMode = (outputViewMode + 1) % 3;
+            setOutputViewMode(nextMode);
             return true;
         } else if (id == R.id.action_find) {
             searchBarOpen = true;

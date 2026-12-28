@@ -35,6 +35,21 @@
     <color name="port_filtered_text">#B45309</color>
     <color name="port_closed_text">#64748B</color>
 
+    <!-- Graph view colors (Light) -->
+    <color name="graph_background">#F0F6F8</color>
+    <color name="graph_ring">#D2E0E4</color>
+    <color name="graph_edge">#8FA5AC</color>
+    <color name="graph_edge_highlight">#006874</color>
+    <color name="graph_label">#172326</color>
+    <color name="graph_sublabel">#52666B</color>
+    <color name="graph_node_local">#006874</color>
+    <color name="graph_node_low">#059669</color>
+    <color name="graph_node_med">#D97706</color>
+    <color name="graph_node_high">#DC2626</color>
+    <color name="graph_node_neutral">#64748B</color>
+    <color name="graph_node_service">#2563EB</color>
+    <color name="graph_node_subnet">#0E7490</color>
+
     <!-- Adaptive launcher icon background -->
     <color name="ic_launcher_bg">#0D2B33</color>
 </resources>
