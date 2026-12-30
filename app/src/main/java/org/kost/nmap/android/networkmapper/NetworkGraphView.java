@@ -546,8 +546,8 @@ public class NetworkGraphView extends View {
             drawNodeShape(canvas, node, sx, sy, r, fillColor, alpha);
 
             // Badge inside node
-            if (!node.badge.isEmpty() && r >= 10f * density) {
-                badgePaint.setTextSize(Math.min(r * 0.85f, 11.5f * density * badgeTextScale));
+            if (!node.badge.isEmpty() && r >= 6.5f * density) {
+                badgePaint.setTextSize(Math.min(r * 0.95f, 11.5f * density * badgeTextScale));
                 badgePaint.setColor(node.type == GraphModelBuilder.NodeType.GHOST ? colorSublabel : Color.WHITE);
                 badgePaint.setAlpha(alpha);
                 Paint.FontMetrics fm = badgePaint.getFontMetrics();
@@ -555,17 +555,19 @@ public class NetworkGraphView extends View {
                 canvas.drawText(node.badge, sx, textY, badgePaint);
             }
 
-            // Labels: side-aligned for bipartite Services column, centered below for radial Topology
+            // Labels: side-aligned for bipartite Services columns, centered below for radial Topology
             if (s >= 0.42f || isSelected || isSearchMatch || forExport) {
                 boolean sideLabelRight = (model.mode == GraphModelBuilder.Mode.SERVICES
                         && node.type == GraphModelBuilder.NodeType.SERVICE);
+                boolean sideLabelLeft = (model.mode == GraphModelBuilder.Mode.SERVICES
+                        && node.type == GraphModelBuilder.NodeType.HOST);
                 labelPaint.setAlpha(alpha);
                 sublabelPaint.setAlpha(alpha);
-                if (sideLabelRight) {
-                    labelPaint.setTextAlign(Paint.Align.LEFT);
-                    sublabelPaint.setTextAlign(Paint.Align.LEFT);
-                    float lx = sx + r + 8f * density;
-                    if (!node.sublabel.isEmpty() && (s >= 0.55f || isSelected || isSearchMatch || forExport)) {
+                if (sideLabelRight || sideLabelLeft) {
+                    labelPaint.setTextAlign(sideLabelRight ? Paint.Align.LEFT : Paint.Align.RIGHT);
+                    sublabelPaint.setTextAlign(sideLabelRight ? Paint.Align.LEFT : Paint.Align.RIGHT);
+                    float lx = sideLabelRight ? (sx + r + 8f * density) : (sx - r - 8f * density);
+                    if (!node.sublabel.isEmpty() && (s >= 0.50f || isSelected || isSearchMatch || forExport)) {
                         canvas.drawText(node.label, lx, sy - 1f * density, labelPaint);
                         canvas.drawText(node.sublabel, lx, sy + subTextSize + 1f * density, sublabelPaint);
                     } else {
@@ -576,7 +578,7 @@ public class NetworkGraphView extends View {
                 } else {
                     float labelY = sy + r + labelTextSize + 3f * density;
                     canvas.drawText(node.label, sx, labelY, labelPaint);
-                    if (!node.sublabel.isEmpty() && (s >= 0.60f || isSelected || isSearchMatch || forExport)) {
+                    if (!node.sublabel.isEmpty() && (s >= 0.55f || isSelected || isSearchMatch || forExport)) {
                         canvas.drawText(node.sublabel, sx, labelY + subTextSize + 2f * density, sublabelPaint);
                     }
                 }

@@ -133,12 +133,15 @@ public final class GraphModelBuilder {
             float mxY = Float.NEGATIVE_INFINITY;
             for (GraphNode n : nodes) {
                 map.put(n.id, n);
-                float padX = (mode == Mode.SERVICES && n.type == NodeType.SERVICE)
+                float padLeft = (mode == Mode.SERVICES && n.type == NodeType.HOST)
+                        ? n.radius + 170f
+                        : n.radius + 88f;
+                float padRight = (mode == Mode.SERVICES && n.type == NodeType.SERVICE)
                         ? n.radius + 145f
                         : n.radius + 88f;
                 float padY = n.radius + 54f;
-                if (n.x - padX < mnX) mnX = n.x - padX;
-                if (n.x + padX > mxX) mxX = n.x + padX;
+                if (n.x - padLeft < mnX) mnX = n.x - padLeft;
+                if (n.x + padRight > mxX) mxX = n.x + padRight;
                 if (n.y - padY < mnY) mnY = n.y - padY;
                 if (n.y + padY > mxY) mxY = n.y + padY;
             }
@@ -554,15 +557,16 @@ public final class GraphModelBuilder {
         List<GraphNode> nodes = new ArrayList<>();
         List<GraphEdge> edges = new ArrayList<>();
 
-        float colSpacing = 145f;
-        float rowSpacing = 66f;
+        float colSpacing = 120f;
+        float rowSpacing = 64f;
+        float hostSpacing = Math.max(76f, (services.size() * rowSpacing) / Math.max(1f, sortedHosts.size()));
 
-        float hostStartY = -((sortedHosts.size() - 1) * 92f) / 2f;
+        float hostStartY = -((sortedHosts.size() - 1) * hostSpacing) / 2f;
         for (int i = 0; i < sortedHosts.size(); i++) {
             NmapXmlParser.HostResult h = sortedHosts.get(i);
             GraphNode hn = makeHostNode(h, 0);
-            hn.x = services.isEmpty() ? 0f : -colSpacing;
-            hn.y = hostStartY + i * 92f;
+            hn.x = services.isEmpty() ? 0f : -colSpacing * 0.7f;
+            hn.y = hostStartY + i * hostSpacing;
             nodes.add(hn);
         }
 
@@ -570,14 +574,14 @@ public final class GraphModelBuilder {
         for (int i = 0; i < services.size(); i++) {
             ServiceAggregate agg = services.get(i);
             String svcId = "svc:" + agg.key;
-            float r = Math.min(24f, 16f + agg.hosts.size() * 2f);
+            float r = Math.min(24f, 17f + agg.hosts.size() * 1.5f);
             ExposureLevel exp = agg.hosts.size() >= 4 ? ExposureLevel.HIGH
                     : (agg.hosts.size() >= 2 ? ExposureLevel.MEDIUM : ExposureLevel.LOW);
             GraphNode sn = new GraphNode(
                     svcId, NodeType.SERVICE, agg.key, shortLabel(agg.serviceName),
                     String.valueOf(agg.hosts.size()), exp, r, 1,
                     null, agg.samplePort, agg.hosts);
-            sn.x = colSpacing * 0.65f;
+            sn.x = colSpacing * 0.75f;
             sn.y = svcStartY + i * rowSpacing;
             nodes.add(sn);
 
